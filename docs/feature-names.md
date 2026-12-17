@@ -25,3 +25,12 @@ The catalog cleanup removes 136 dormant rows for branded composer labels, PDF pr
 - "Clear Haze" was not found as another product's feature name. It appears only as descriptive text (Evoto's "Clear Haze, Reveal Depth" page title). Other products name the same feature Haze Removal (Affinity Photo, Corel PaintShop Pro) or Dehaze (Luminar).
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Reduce Glare
+
+**Filter › Reduce Glare…** (`filter.reduceGlare`) removes the veil of scattered light a bright light source lays over a photo. Checked on 2026-12-17 by web search only:
+
+- "Reduce Glare" was not found as another product's feature name. Other products describe the job in ordinary words: Skylum's "remove glare from photos" page, Adobe's Reflection Removal (a different feature: reflections in glass), and a Topaz user request for "eyeglass glare removal".
+- It follows PhotoCraft's own descriptive pattern (Filter › Noise › Reduce Noise).
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
