@@ -608,6 +608,7 @@ pub static CATALOG: &[(&[&str], &str, Option<&str>, &str)] = &[
     (&["Filter", "Blur Gallery"], "Tilt-Shift…", None, "filter.blurGallery.tiltShift"),
     (&["Filter", "Blur Gallery"], "Path Blur…", None, "filter.blurGallery.pathBlur"),
     (&["Filter", "Blur Gallery"], "Spin Blur…", None, "filter.blurGallery.spinBlur"),
+    (&["Filter", "Distort"], "Blend Into Surface…", None, "filter.blendIntoSurface"),
     (&["Filter", "Distort"], "Displace…", None, "filter.distort.displace"),
     (&["Filter", "Distort"], "Pinch…", None, "filter.distort.pinch"),
     (&["Filter", "Distort"], "Polar Coordinates…", None, "filter.distort.polarCoordinates"),

@@ -723,6 +723,7 @@ filter.vanishingPoint
 filter.clearHaze
 filter.reduceGlare
 filter.reduceLensFlare
+filter.blendIntoSurface
 select.saveSelection
 select.loadSelection
 select.editInQuickMaskMode

@@ -158,9 +158,9 @@ fn has_mask(s: &Session, p: &Value) -> std::result::Result<(), String> {
 }
 
 /// Filters that work on a layer's pixels only: Lens Correction, Adaptive Wide Angle and Vanishing
-/// Point, which Photoshop greys out while a mask or channel is targeted (#10457), and Clear Haze,
+/// Point, which Photoshop greys out while a mask or channel is targeted (#10457), Clear Haze,
 /// Reduce Glare and Reduce Lens Flare, whose estimates need colour that a mask or channel doesn't
-/// have.
+/// have, and Blend Into Surface, which prints the layer's colour onto the image under it.
 fn refuses_masks(id: &str) -> bool {
     matches!(
         id,
@@ -170,6 +170,7 @@ fn refuses_masks(id: &str) -> bool {
             | crate::haze_cmds::CLEAR_HAZE
             | crate::glare_cmds::REDUCE_GLARE
             | crate::deflare_cmds::REDUCE_LENS_FLARE
+            | crate::surface_blend_cmds::BLEND_INTO_SURFACE
     )
 }
 

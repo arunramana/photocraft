@@ -43,3 +43,12 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 - It pairs with Filter › Reduce Glare and follows PhotoCraft's own descriptive pattern (Filter › Noise › Reduce Noise).
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Blend Into Surface
+
+**Filter › Distort › Blend Into Surface…** (`filter.blendIntoSurface`) makes a layer such as text look printed on the image under it, following its folds, light and weave. Checked on 2026-12-17 by web search only:
+
+- "Blend Into Surface" was not found as another product's feature name. Other products name related features Harmonize (Photoshop, a generative re-lighting of a pasted object), Mockup (Illustrator) and Blend (Photoroom, a colour mix of two layers).
+- It describes what the filter does in plain words and sits beside Displace in Filter › Distort.
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.

@@ -91,6 +91,7 @@ mod square_dilate;
 pub mod stack;
 mod stylize;
 mod stylize2;
+pub mod surface_blend;
 pub mod tone;
 pub mod transform;
 pub mod trap;
