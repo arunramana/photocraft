@@ -590,6 +590,7 @@ pub static CATALOG: &[(&[&str], &str, Option<&str>, &str)] = &[
     (&["Filter"], "Vanishing Point…", Some("Cmd+Alt+V"), "filter.vanishingPoint"),
     (&["Filter"], "Clear Haze…", None, "filter.clearHaze"),
     (&["Filter"], "Reduce Glare…", None, "filter.reduceGlare"),
+    (&["Filter"], "Reduce Lens Flare…", None, "filter.reduceLensFlare"),
     (&["Filter"], "---", None, "---"),
     (&["Filter", "Blur"], "Average", None, "filter.blur.average"),
     (&["Filter", "Blur"], "Blur", None, "filter.blur.blur"),
