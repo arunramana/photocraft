@@ -722,6 +722,7 @@ file.automate.lensCorrection
 filter.vanishingPoint
 filter.clearHaze
 filter.reduceGlare
+filter.reduceLensFlare
 select.saveSelection
 select.loadSelection
 select.editInQuickMaskMode

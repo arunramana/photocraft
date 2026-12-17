@@ -34,3 +34,12 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 - It follows PhotoCraft's own descriptive pattern (Filter › Noise › Reduce Noise).
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Reduce Lens Flare
+
+**Filter › Reduce Lens Flare…** (`filter.reduceLensFlare`) fades lens ghosts and streaks inside a selection. Checked on 2026-12-17 by web search only:
+
+- "Reduce Lens Flare" was not found as another product's feature name. It appears only as descriptive text: a YouCam Perfect article titled "How to Reduce Lens Flare" (which uses its object removal tool) and CapCut's "Remove Lens Flare From Photo" tool page. Photoshop tutorials use the Spot Healing Brush and Content-Aware Fill for the job, and Adobe forum users have asked for a flare remover.
+- It pairs with Filter › Reduce Glare and follows PhotoCraft's own descriptive pattern (Filter › Noise › Reduce Noise).
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
