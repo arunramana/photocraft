@@ -1,6 +1,6 @@
-//! Filter › Distort › Blend Into Surface: a layer takes the shadows of the image under it, an
-//! empty layer is reported and left alone, and a layer with nothing under it or a smart object is
-//! refused.
+//! Filter › Distort › Blend Into Surface: a layer takes the shadows of the image under it, only
+//! the image around the layer counts, an empty layer is reported and left alone, and a layer with
+//! nothing under it or a smart object is refused.
 
 use photocraft_doc::LayerId;
 use photocraft_geom::Rect;
@@ -62,6 +62,41 @@ fn the_layer_takes_the_shadow_of_the_image_under_it() {
     let px = pixels(&active_surface(&s));
     let (lit, shaded) = (mean_red(&px, 12..40), mean_red(&px, 56..84));
     assert!(shaded < lit - 0.1, "the bar is darker over the shadow ({lit} vs {shaded})");
+}
+
+/// A wide canvas whose photo has gentle folds, plus deep high-contrast folds on its far right
+/// when `deep_far_away`, and a bar on the left as the active layer. Returns the bar after the
+/// filter.
+fn wide_blend(deep_far_away: bool) -> Vec<[f32; 4]> {
+    const WW: i32 = 320;
+    let mut s = crate::session();
+    s.execute("file.new", json!({"width": WW, "height": H, "depth": 8})).unwrap();
+    let fill = |s: &mut Session, px: &dyn Fn(i32, i32) -> [f32; 4]| {
+        let id = s.active().unwrap().active_layer.unwrap();
+        s.edit("paint", |doc, _| {
+            let data: Vec<f32> = (0..H).flat_map(|y| (0..WW).map(move |x| (x, y))).flat_map(|(x, y)| px(x, y)).collect();
+            doc.layer_mut(id).unwrap().surface_mut().unwrap().write_region(Rect::new(0, 0, WW, H), &data);
+            Ok(())
+        })
+        .unwrap();
+    };
+    s.execute("layer.new.layer", json!({"name": "Photo"})).unwrap();
+    fill(&mut s, &|x, _| {
+        let v = if deep_far_away && x >= 240 { if (x / 8) % 2 == 0 { 0.02 } else { 0.95 } } else { 0.5 + 0.1 * (x as f32 * 0.15).sin() };
+        [v, v, v, 1.0]
+    });
+    s.execute("layer.new.layer", json!({"name": "Text"})).unwrap();
+    fill(&mut s, &|x, y| if (24..40).contains(&y) && (10..100).contains(&x) { [0.9, 0.5, 0.2, 1.0] } else { [0.0; 4] });
+    s.execute(BLEND_INTO_SURFACE, json!({})).unwrap();
+    let mut v = vec![[0.0; 4]; (WW * H) as usize];
+    active_surface(&s).read_rgba_into(Rect::new(0, 0, WW, H), &mut v);
+    v
+}
+
+#[test]
+fn a_deep_fold_far_from_the_layer_does_not_change_it() {
+    let (alone, beside_deep_folds) = (wide_blend(false), wide_blend(true));
+    assert!(alone.iter().zip(&beside_deep_folds).all(|(a, b)| a == b), "only the image around the layer shapes it");
 }
 
 #[test]

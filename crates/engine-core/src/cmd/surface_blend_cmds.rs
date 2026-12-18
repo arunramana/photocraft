@@ -2,7 +2,8 @@
 //! below it, following its folds, light and weave ([`photocraft_algo::surface_blend`]). The
 //! surface is the visible image under the layer, so a type layer is rasterized first (the
 //! filter's `rasterize` param) and a smart object, whose smart filter could not see the layers
-//! under it when it re-renders, is refused.
+//! under it when it re-renders, is refused. Only the area around the layer is rendered and
+//! analysed ([`surface_blend::MARGIN`]), so a small logo on a large photo costs little.
 
 use photocraft_algo::surface_blend::{self, Settings};
 use photocraft_color::{ColorMode, SampleType};
@@ -25,7 +26,7 @@ fn level(p: &Value, key: &str, default: f64) -> f32 {
 }
 
 fn settings(p: &Value) -> Settings {
-    Settings { warp: level(p, "warp", 50.0), shading: level(p, "shading", 80.0), texture: level(p, "texture", 60.0) }
+    Settings { warp: level(p, "warp", 50.0), shading: level(p, "shading", 80.0), texture: level(p, "texture", 30.0) }
 }
 
 /// The visible image under `id` over `area`, as straight RGBA: the document with `id` and every
@@ -43,9 +44,21 @@ fn pixels_below(doc: &Document, id: LayerId, area: Rect) -> Vec<[f32; 4]> {
     std::mem::take(&mut photocraft_compose::render(&under, area).px)
 }
 
-/// The layer `surf` blended into `below` (both covering `area`), and whether the layer had
-/// anything to blend.
-fn blend_surface(surf: &Surface, below: &[[f32; 4]], area: Rect, settings: Settings) -> (Surface, bool) {
+/// The part of the document to analyse for layer `id`: its pixels plus the margin the analysis
+/// needs, inside the canvas. The whole canvas when the layer has no pixels yet.
+fn analysed_area(doc: &Document, id: LayerId) -> Rect {
+    let canvas = doc.bounds();
+    let content = doc.layer(id).map_or(Rect::EMPTY, photocraft_doc::comps::position_bounds);
+    if content.is_empty() {
+        return canvas;
+    }
+    let margin = (surface_blend::MARGIN * canvas.width().max(canvas.height()) as f32).ceil() as i32;
+    content.inflate(margin).intersect(&canvas)
+}
+
+/// The layer `surf` blended into `below` (both covering `area`, part of an image whose longer
+/// side is `scale`), and whether the layer had anything to blend.
+fn blend_surface(surf: &Surface, below: &[[f32; 4]], area: Rect, scale: usize, settings: Settings) -> (Surface, bool) {
     let fmt = surf.format();
     let (w, h) = (area.width() as usize, area.height() as usize);
     if !fmt.alpha || below.len() != w * h {
@@ -54,7 +67,7 @@ fn blend_surface(surf: &Surface, below: &[[f32; 4]], area: Rect, settings: Setti
     let linear = fmt.sample == SampleType::F32;
     let mut px = vec![[0.0f32; 4]; w * h];
     surf.read_rgba_into(area, &mut px);
-    let maps = surface_blend::analyse(below, w, h, linear);
+    let maps = surface_blend::analyse(below, w, h, scale, linear);
     if !surface_blend::blend(&mut px, &maps, settings, linear) {
         return (surf.clone(), false);
     }
@@ -87,8 +100,10 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(msg) = refusal(&d.doc, id) {
         return Err(EngineError::BadParams { cmd: BLEND_INTO_SURFACE.into(), msg });
     }
-    // The surface is measured whole, in one buffer: refuse a canvas it can't hold.
-    let area = d.doc.bounds();
+    // The area around the layer is measured in one buffer: refuse one it can't hold.
+    let area = analysed_area(&d.doc, id);
+    let canvas = d.doc.bounds();
+    let scale = canvas.width().max(canvas.height()) as usize;
     if lens_cmds::raw_pixels(area).is_none() {
         return Err(EngineError::BadParams {
             cmd: BLEND_INTO_SURFACE.into(),
@@ -104,7 +119,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
     let mut stored = json!({
         "warp": p.get("warp").cloned().unwrap_or(json!(50)),
         "shading": p.get("shading").cloned().unwrap_or(json!(80)),
-        "texture": p.get("texture").cloned().unwrap_or(json!(60)),
+        "texture": p.get("texture").cloned().unwrap_or(json!(30)),
     });
     if let Some(layer) = p.get("layer") {
         stored["layer"] = layer.clone();
@@ -120,7 +135,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         stored,
         false,
         move |surf, _| {
-            let (out, any) = blend_surface(surf, &below, area, settings);
+            let (out, any) = blend_surface(surf, &below, area, scale, settings);
             seen.store(any, std::sync::atomic::Ordering::Relaxed);
             out
         },
@@ -148,7 +163,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Blend Into Surface…",
         menu: &["Filter", "Distort"],
         shortcut: None,
-        params: r##"{"warp":0..100=50,"shading":0..100=80,"texture":0..100=60,"layer":id?}"##,
+        params: r##"{"warp":0..100=50,"shading":0..100=80,"texture":0..100=30,"layer":id?}"##,
         enabled,
         run: blend_into_surface,
         journal: true,

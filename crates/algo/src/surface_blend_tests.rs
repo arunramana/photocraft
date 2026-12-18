@@ -1,6 +1,6 @@
 //! Blend Into Surface: a flat surface leaves the layer alone, shadows darken it only where they
-//! fall, folds bend it in place, the weave shows only with texture on, and an empty layer is
-//! reported.
+//! fall and light ink still shows the lit side of a fold, folds bend it in place without shearing
+//! it, the weave shows only with texture on, and an empty layer is reported.
 
 use super::*;
 
@@ -20,15 +20,23 @@ fn surface(level: impl Fn(usize, usize) -> f32) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// A solid mid-orange bar across the middle (the "text"), transparent elsewhere.
+/// A solid bar of `colour` across the middle (the "text"), transparent elsewhere.
+fn bar_of(colour: [f32; 4]) -> Vec<[f32; 4]> {
+    (0..W * H).map(|i| if (30..50).contains(&(i / W)) && (10..110).contains(&(i % W)) { colour } else { [0.0; 4] }).collect()
+}
+
+/// A mid-orange bar.
 fn bar() -> Vec<[f32; 4]> {
-    (0..W * H).map(|i| if (30..50).contains(&(i / W)) && (10..110).contains(&(i % W)) { [0.9, 0.5, 0.2, 1.0] } else { [0.0; 4] }).collect()
+    bar_of([0.9, 0.5, 0.2, 1.0])
+}
+
+fn blended_layer(mut px: Vec<[f32; 4]>, surf: &[[f32; 4]], settings: Settings) -> Vec<[f32; 4]> {
+    assert!(blend(&mut px, &analyse(surf, W, H, W, false), settings, false));
+    px
 }
 
 fn blended(surf: &[[f32; 4]], settings: Settings) -> Vec<[f32; 4]> {
-    let mut px = bar();
-    assert!(blend(&mut px, &analyse(surf, W, H, false), settings, false));
-    px
+    blended_layer(bar(), surf, settings)
 }
 
 fn mean_luma(px: &[[f32; 4]], cols: std::ops::Range<usize>) -> f32 {
@@ -70,6 +78,28 @@ fn a_shadow_darkens_the_layer_only_where_it_falls() {
 }
 
 #[test]
+fn light_ink_shows_the_lit_side_of_a_fold() {
+    // Three bands of light under a white bar: shadow, typical, lit.
+    let bands = surface(|x, _| match x {
+        0..45 => 0.15,
+        45..75 => 0.3,
+        _ => 0.45,
+    });
+    let out = blended_layer(bar_of([1.0; 4]), &bands, Settings { warp: 0.0, texture: 0.0, ..ALL });
+    let (typical, lit) = (mean_luma(&out, 50..70), mean_luma(&out, 85..105));
+    assert!(lit > typical + 0.05, "white ink is brighter where the fold catches the light ({typical} vs {lit})");
+}
+
+#[test]
+fn folds_bend_the_layer_without_shearing_it() {
+    // Diagonal folds, which a push in both directions would turn into a sideways shear.
+    let folds = surface(|x, y| 0.25 + 0.2 * ((x + y) as f32 * 0.15).sin());
+    let out = blended(&folds, Settings { shading: 0.0, texture: 0.0, ..ALL });
+    let inked = |x: usize| (0..H).any(|y| out[y * W + x][3] > 0.5);
+    assert!((0..W).all(|x| inked(x) == (10..110).contains(&x)), "the bar keeps its columns: nothing moves sideways");
+}
+
+#[test]
 fn folds_bend_the_layer_but_keep_it_in_place() {
     // Diagonal folds: a sine of brightness.
     let folds = surface(|x, y| 0.25 + 0.2 * ((x + y) as f32 * 0.15).sin());
@@ -96,6 +126,6 @@ fn the_weave_shows_through_only_with_texture_on() {
 #[test]
 fn an_empty_layer_is_reported_and_left_alone() {
     let mut px = vec![[0.0; 4]; W * H];
-    assert!(!blend(&mut px, &analyse(&surface(|_, _| 0.3), W, H, false), ALL, false));
+    assert!(!blend(&mut px, &analyse(&surface(|_, _| 0.3), W, H, W, false), ALL, false));
     assert!(px.iter().all(|p| *p == [0.0; 4]));
 }
