@@ -10,6 +10,11 @@
 //! tool "Surface depth" (`ai`, desktop only; see `depth_ai`). With depth the layer also tucks
 //! under a fold that overlaps another. The model sees only the area around the layer, with
 //! [`surface_blend::DEPTH_MARGIN`] around it so it can tell which fold is in front.
+//!
+//! `horizontal` and `vertical` move the layer by that many pixels before it is blended, so the
+//! dialog can drag the layer over the image and preview it bending to each new place; OK moves and
+//! blends in one step. A move is refused where it would leave something behind: a selection (the
+//! filter only writes inside it), a locked position, or a mask or linked pattern that would stay put.
 
 use photocraft_algo::surface_blend::{self, Settings};
 use photocraft_color::{ColorMode, SampleType};
@@ -52,6 +57,30 @@ fn settings(p: &Value) -> Settings {
     Settings { warp: level(p, "warp", 50.0), shading: level(p, "shading", 80.0), texture: level(p, "texture", 30.0) }
 }
 
+/// The largest move, in pixels, either way.
+const MAX_MOVE: f64 = 30_000.0;
+
+/// The move `horizontal` and `vertical` ask for, in whole pixels.
+fn shift(p: &Value) -> (i32, i32) {
+    let px = |key: &str| p.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-MAX_MOVE, MAX_MOVE).round() as i32;
+    (px("horizontal"), px("vertical"))
+}
+
+/// Why layer `id` can't be moved while it is blended, if it can't.
+fn move_refusal(doc: &Document, id: LayerId) -> Option<&'static str> {
+    let l = doc.layer(id)?;
+    if doc.selection.is_some() {
+        return Some("Blend Into Surface can only move the layer with nothing selected: deselect first, or leave Horizontal and Vertical at 0");
+    }
+    if doc.effective_locks(id).position {
+        return Some("Blend Into Surface can't move the layer: its position is locked");
+    }
+    if l.mask.is_some() || l.vector_mask.is_some() || l.effects.reference.is_some() {
+        return Some("Blend Into Surface can't move a layer with a mask or a linked pattern: move it with the Move tool first");
+    }
+    None
+}
+
 /// The visible image under `id` over `area`, as straight RGBA: the document with `id` and every
 /// layer composited after it hidden.
 fn pixels_below(doc: &Document, id: LayerId, area: Rect) -> Vec<[f32; 4]> {
@@ -67,11 +96,12 @@ fn pixels_below(doc: &Document, id: LayerId, area: Rect) -> Vec<[f32; 4]> {
     std::mem::take(&mut photocraft_compose::render(&under, area).px)
 }
 
-/// The part of the document to analyse for layer `id`: its pixels plus `margin` (a fraction of
-/// the canvas's longer side), inside the canvas. The whole canvas when the layer has no pixels.
-fn analysed_area(doc: &Document, id: LayerId, margin: f32) -> Rect {
+/// The part of the document to analyse for layer `id` once moved by `shift`: its pixels there plus
+/// `margin` (a fraction of the canvas's longer side), inside the canvas. The whole canvas when the
+/// layer has no pixels, or when they end up outside it.
+fn analysed_area(doc: &Document, id: LayerId, shift: (i32, i32), margin: f32) -> Rect {
     let canvas = doc.bounds();
-    let content = doc.layer(id).map_or(Rect::EMPTY, photocraft_doc::comps::position_bounds);
+    let content = doc.layer(id).map_or(Rect::EMPTY, photocraft_doc::comps::position_bounds).translate(shift.0, shift.1).intersect(&canvas);
     if content.is_empty() {
         return canvas;
     }
@@ -128,12 +158,17 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: BLEND_INTO_SURFACE.into(), msg });
     }
     let folds = folds(p)?;
+    let (dx, dy) = shift(p);
+    let moved = (dx, dy) != (0, 0);
+    if let Some(msg) = moved.then(|| move_refusal(&d.doc, id)).flatten() {
+        return Err(bad(msg.into()));
+    }
     if folds == AI {
         ai_ready()?;
     }
     // The area around the layer is measured in one buffer: refuse one it can't hold.
     let margin = if folds == AI { surface_blend::DEPTH_MARGIN } else { surface_blend::MARGIN };
-    let area = analysed_area(&d.doc, id, margin);
+    let area = analysed_area(&d.doc, id, (dx, dy), margin);
     let canvas = d.doc.bounds();
     let scale = canvas.width().max(canvas.height()) as usize;
     if lens_cmds::raw_pixels(area).is_none() {
@@ -150,6 +185,8 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         "shading": p.get("shading").cloned().unwrap_or(json!(80)),
         "texture": p.get("texture").cloned().unwrap_or(json!(30)),
         "folds": folds,
+        "horizontal": dx,
+        "vertical": dy,
     });
     if let Some(layer) = p.get("layer") {
         stored["layer"] = layer.clone();
@@ -165,6 +202,13 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         stored,
         false,
         move |surf, _| {
+            let moved_surf;
+            let surf = if moved {
+                moved_surf = crate::layer_multi_cmds::shift_surface(surf, dx, dy);
+                &moved_surf
+            } else {
+                surf
+            };
             // The depth is measured on the worker: the model takes about a second.
             let depth = if folds == AI { Some(ai_depth(&below, area)?) } else { None };
             let (out, any) = blend_surface(surf, &below, area, scale, settings, depth.as_deref());
@@ -172,7 +216,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(out)
         },
         // An empty layer has nothing to print: the result says so.
-        move |id, ms| json!({ "layer": id.0, "changed": blended.load(std::sync::atomic::Ordering::Relaxed), "folds": folds, "ms": ms }),
+        move |id, ms| json!({ "layer": id.0, "changed": blended.load(std::sync::atomic::Ordering::Relaxed), "folds": folds, "horizontal": dx, "vertical": dy, "ms": ms }),
     )
 }
 
@@ -220,7 +264,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Blend Into Surface…",
         menu: &["Filter", "Distort"],
         shortcut: None,
-        params: r##"{"folds":"light|ai"="light","warp":0..100=50,"shading":0..100=80,"texture":0..100=30,"layer":id?} (folds ai: depth from the model chosen for the shared Surface depth tool, desktop only, which also tucks the layer under overlapping folds; refused in words when none is set up)"##,
+        params: r##"{"folds":"light|ai"="light","warp":0..100=50,"shading":0..100=80,"texture":0..100=30,"horizontal":-30000..30000=0,"vertical":-30000..30000=0,"layer":id?} (horizontal, vertical: pixels to move the layer before blending it, refused with a selection, a locked position, a mask or a linked pattern; folds ai: depth from the model chosen for the shared Surface depth tool, desktop only, which also tucks the layer under overlapping folds; refused in words when none is set up)"##,
         enabled,
         run: blend_into_surface,
         journal: true,
