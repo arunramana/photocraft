@@ -129,3 +129,60 @@ fn an_empty_layer_is_reported_and_left_alone() {
     assert!(!blend(&mut px, &analyse(&surface(|_, _| 0.3), W, H, W, false), ALL, false));
     assert!(px.iter().all(|p| *p == [0.0; 4]));
 }
+
+/// The long side these depth tests treat the surface as part of, so the fold reach spans pixels.
+const DEPTH_SCALE: usize = 600;
+
+/// A grey surface of even brightness, measured with `depth` (one value per pixel, larger nearer).
+fn even_with_depth(depth: impl Fn(usize, usize) -> f32) -> SurfaceMaps {
+    let depth: Vec<f32> = (0..W * H).map(|i| depth(i % W, i / W)).collect();
+    analyse(&surface(|_, _| 0.3), W, H, DEPTH_SCALE, false).with_depth(&depth)
+}
+
+/// The opacity of the bar across columns `cols`, averaged over its rows.
+fn mean_alpha(px: &[[f32; 4]], cols: std::ops::Range<usize>) -> f32 {
+    let v: Vec<f32> = (35..45).flat_map(|y| cols.clone().map(move |x| px[y * W + x][3])).collect();
+    v.iter().sum::<f32>() / v.len() as f32
+}
+
+/// The opacity-weighted mean row of the layer in columns `cols`.
+fn mean_row(px: &[[f32; 4]], cols: std::ops::Range<usize>) -> f32 {
+    let (mut sy, mut sa) = (0.0, 0.0);
+    for y in 0..H {
+        for x in cols.clone() {
+            sy += y as f32 * px[y * W + x][3];
+            sa += px[y * W + x][3];
+        }
+    }
+    sy / sa
+}
+
+#[test]
+fn a_fold_over_the_layer_hides_the_ink_just_behind_its_edge() {
+    // The left half is a fold lying over the right half, which is further away.
+    let maps = even_with_depth(|x, _| if x < 60 { 1.0 } else { 0.0 });
+    let mut px = bar();
+    assert!(blend(&mut px, &maps, NONE, false));
+    assert!(mean_alpha(&px, 62..66) < 0.2, "the ink tucked under the fold's edge is hidden");
+    assert!(mean_alpha(&px, 50..56) > 0.95, "the ink on the front fold stays");
+    assert!(mean_alpha(&px, 95..105) > 0.95, "the ink far from the edge stays");
+}
+
+#[test]
+fn depth_bends_the_layer_where_the_brightness_shows_no_fold() {
+    // An even grey cloth with one broad ridge nearest in the middle: brightness alone sees no fold.
+    let ridge = |x: usize, _| (x as f32 / (2 * W) as f32 * std::f32::consts::TAU).sin();
+    let flat = blended(&surface(|_, _| 0.3), ALL);
+    assert!((mean_row(&flat, 10..30) - mean_row(&flat, 50..70)).abs() < 0.1, "no fold without depth");
+    let mut bent = bar();
+    assert!(blend(&mut bent, &even_with_depth(ridge), ALL, false));
+    assert!((mean_row(&bent, 10..30) - mean_row(&bent, 50..70)).abs() > 1.0, "the depth bends the layer at the ridge");
+    assert!(mean_alpha(&bent, 10..110) > 0.5, "a gentle slope hides nothing");
+}
+
+#[test]
+fn a_flat_or_mismatched_depth_changes_nothing() {
+    let plain = analyse(&surface(|_, _| 0.3), W, H, DEPTH_SCALE, false);
+    assert_eq!(plain.clone().with_depth(&vec![0.7; W * H]), plain);
+    assert_eq!(plain.clone().with_depth(&[0.1, 0.9]), plain);
+}
