@@ -580,6 +580,22 @@ pub(crate) fn run_filter(
     f: impl FnOnce(&Surface, Rect) -> Surface + Send + 'static,
     finish: impl FnOnce(LayerId, f64) -> Value + Send + 'static,
 ) -> Result<Value> {
+    try_run_filter(s, cmd, label, p, stored, float_bg, move |surf, canvas| Ok(f(surf, canvas)), finish)
+}
+
+/// [`run_filter`] for a filter that can fail while it runs (a model that is missing or refuses):
+/// an `Err` from `f` fails the command and leaves the document unchanged.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_run_filter(
+    s: &mut Session,
+    cmd: &str,
+    label: &str,
+    p: &Value,
+    stored: Value,
+    float_bg: bool,
+    f: impl FnOnce(&Surface, Rect) -> Result<Surface> + Send + 'static,
+    finish: impl FnOnce(LayerId, f64) -> Value + Send + 'static,
+) -> Result<Value> {
     s.active().ok_or(EngineError::NoDocument)?;
     let id = target(s, p)?;
     let colors = crate::color_channels::target(s, p)?.is_some();
@@ -612,7 +628,7 @@ pub(crate) fn run_filter(
             if channel {
                 let Some(surf) = crate::channel_cmds::channel_surface_for_filter(doc, Some(id), &stored)? else { return Ok(t0.ms()) };
                 // The algorithms take no cancel yet: a cancelled job's result is discarded here.
-                let out = ctx.stage(0.0, 1.0, &name, |_| f(surf, canvas));
+                let out = ctx.stage(0.0, 1.0, &name, |_| f(surf, canvas))?;
                 ctx.check()?;
                 *surf = match &selection {
                     Some(sel) => mix_by_selection(surf, &out, sel),
@@ -642,7 +658,7 @@ pub(crate) fn run_filter(
                 return Err(EngineError::Other(format!("{name} needs a pixel layer")));
             };
             // The algorithms take no cancel yet: a cancelled job's result is discarded here.
-            let out = ctx.stage(0.0, 1.0, &name, |_| f(surf, canvas));
+            let out = ctx.stage(0.0, 1.0, &name, |_| f(surf, canvas))?;
             ctx.check()?;
             *surf = match &selection {
                 Some(sel) => mix_by_selection(surf, &out, sel),

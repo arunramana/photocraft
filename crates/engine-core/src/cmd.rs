@@ -60,6 +60,8 @@ mod count_record_label_tests;
 mod count_resize_tests;
 pub mod cutout_cmds;
 pub mod deflare_cmds;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod depth_ai;
 pub mod distort_cmds;
 pub mod document_preset_cmds;
 pub mod edit_cmds;

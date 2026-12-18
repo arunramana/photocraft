@@ -71,6 +71,7 @@ pub(crate) fn custom_rows(app: &mut PhotocraftApp, command: &str, params: &mut V
         REPLACE_COLOR => replace_color(app, params),
         RADIAL_BLUR => radial_blur(params),
         HDR_TONING => hdr_toning(params),
+        photocraft_engine::surface_blend_cmds::BLEND_INTO_SURFACE => blend_into_surface(params),
         _ if crate::blur_pins::handles(command) => {
             if let Some((kind, bounds, start)) = crate::blur_pins::initial(app, command) {
                 let canvas = crate::blur_pins::canvas_bounds(app).unwrap_or(bounds);
@@ -671,6 +672,24 @@ fn hdr_toning(params: &mut Vec<Param>) {
         .visible_when_in("method", ["highlightCompression", "equalizeHistogram"])
         .not_remembered();
     params.insert(1, note);
+}
+
+// --- Blend Into Surface --------------------------------------------------------------------------------------
+
+/// Blend Into Surface's Folds From menu in words: the surface's brightness, the default, and the depth from the AI
+/// model the person set up for the shared Surface depth tool.
+fn blend_into_surface(params: &mut [Param]) {
+    let Some(folds) = row(params, "folds") else { return };
+    folds.label = Label::from(tl!("Folds From"));
+    if let ParamKind::Choice { options, .. } = &mut folds.kind {
+        for (id, label) in options.iter_mut() {
+            match id.as_str() {
+                "light" => *label = Label::from(tl!("Brightness")),
+                "ai" => *label = Label::from(tl!("AI Depth")),
+                _ => {}
+            }
+        }
+    }
 }
 
 // --- Radial Blur -----------------------------------------------------------------------------------------------

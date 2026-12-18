@@ -1,6 +1,6 @@
 //! Filter › Distort › Blend Into Surface: a layer takes the shadows of the image under it, only
 //! the image around the layer counts, an empty layer is reported and left alone, and a layer with
-//! nothing under it or a smart object is refused.
+//! nothing under it or a smart object is refused, and AI folds with no model set up say so.
 
 use photocraft_doc::LayerId;
 use photocraft_geom::Rect;
@@ -117,4 +117,24 @@ fn a_layer_with_nothing_under_it_and_a_smart_object_are_refused() {
     let mut s = scene(true);
     s.execute("layer.smartObjects.convertToSmartObject", json!({})).unwrap();
     assert!(s.execute(BLEND_INTO_SURFACE, json!({})).is_err(), "a smart object can't see the layers under it");
+}
+
+/// Points the AI depth at an empty shared AI folder, so no test reads a person's own setup.
+#[cfg(not(target_arch = "wasm32"))]
+fn no_ai_set_up() {
+    let dir = super::super::depth_ai::TEST_DIR.get_or_init(|| tempfile::tempdir().unwrap().keep());
+    assert!(!dir.join("connections.json").exists());
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn ai_folds_with_no_model_set_up_are_refused_in_words_and_change_nothing() {
+    no_ai_set_up();
+    let mut s = scene(true);
+    let before = pixels(&active_surface(&s));
+    let e = s.execute(BLEND_INTO_SURFACE, json!({"folds": "ai"})).unwrap_err();
+    assert!(e.to_string().contains("Set up AI"), "{e}");
+    assert_eq!(pixels(&active_surface(&s)), before);
+    // The folds from the brightness still work.
+    assert_eq!(s.execute(BLEND_INTO_SURFACE, json!({"folds": "light"})).unwrap()["changed"], true);
 }

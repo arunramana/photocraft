@@ -22,6 +22,12 @@
 //! adds the surface's highlights back on top as a sheen, so folds also show through dark ink,
 //! which a multiply alone cannot brighten. The maps are kept apart from the blend so a live
 //! preview can reuse them while the layer moves.
+//!
+//! Brightness follows a fold's slope rather than its height, so on glossy cloth the bend can
+//! wobble. A depth map of the surface (how near each pixel is, from a model) fixes that:
+//! [`SurfaceMaps::with_depth`] takes the height from the depth instead, with the photo's overall
+//! tilt removed, and marks where one fold overlaps another. There the layer is tucked: the ink on
+//! the far side of the front fold's edge is hidden, as if the cloth folded over it.
 
 use photocraft_color::ColorMode;
 use photocraft_color::convert::{linear_to_srgb, srgb_to_linear};
@@ -52,6 +58,21 @@ const LIT: f32 = 0.9;
 /// How far around the layer to analyse, as a fraction of the image's longer side: three height
 /// blurs plus the largest warp, so the maps and the warp inside match a whole-image analysis.
 pub const MARGIN: f32 = 3.0 * HEIGHT_SIGMA + MAX_WARP + 0.01;
+/// How far around the layer to measure depth, as a fraction of the image's longer side: a depth
+/// model needs this much of the surface around the layer to judge which fold is in front.
+pub const DEPTH_MARGIN: f32 = 0.15;
+/// Depth smoothing before anything is measured from it, as a fraction of the image's longer side,
+/// so a model's fine noise doesn't bend the layer.
+const DEPTH_SMOOTH: f32 = 0.004;
+/// The blur whose result is taken away from the depth, as a fraction of the image's longer side:
+/// what is left is the folds, without the photo's overall tilt towards the camera.
+const DEPTH_TILT: f32 = 0.08;
+/// How far a front fold can hide the layer behind it, as a fraction of the image's longer side.
+const TUCK_REACH: f32 = 0.012;
+/// How much nearer (of the depth range around the layer) a surface within [`TUCK_REACH`] must be
+/// before it hides the layer; with [`TUCK_SOFT`], the width of the fade from shown to hidden.
+const TUCK_JUMP: f32 = 0.10;
+const TUCK_SOFT: f32 = 0.03;
 
 /// How strongly each cue is applied, each 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +96,9 @@ pub struct SurfaceMaps {
     detail: Vec<f32>,
     /// Relief scaled to -0.5..=0.5 by the 2nd and 98th percentiles.
     height: Vec<f32>,
+    /// How much of the layer shows at each pixel, 0..=1: less where a nearer fold overlaps it.
+    /// `None` without a depth map.
+    tuck: Option<Vec<f32>>,
 }
 
 fn luma(p: [f32; 3]) -> f32 {
@@ -110,13 +134,73 @@ pub fn analyse(px: &[[f32; 4]], w: usize, h: usize, scale: usize, linear: bool) 
     let detail = lum.iter().zip(&shading).map(|(l, s)| (l + 1e-4) / (s + 1e-4)).collect();
     let mut height = lum;
     gauss_blur_n(&mut height, w, h, 1, scale * HEIGHT_SIGMA);
-    let mut sorted = height.clone();
+    stretch(&mut height);
+    for v in &mut height {
+        *v -= 0.5;
+    }
+    SurfaceMaps { w, h, scale, shading, detail, height, tuck: None }
+}
+
+/// Scales `v` to 0..=1 by its 2nd and 98th percentiles.
+fn stretch(v: &mut [f32]) {
+    let mut sorted = v.to_vec();
     let (lo, hi) = (quantile(&mut sorted, 0.02), quantile(&mut sorted, 0.98));
     let range = (hi - lo).max(1e-6);
-    for v in &mut height {
-        *v = ((*v - lo) / range).clamp(0.0, 1.0) - 0.5;
+    for x in v {
+        *x = ((*x - lo) / range).clamp(0.0, 1.0);
     }
-    SurfaceMaps { w, h, scale, shading, detail, height }
+}
+
+/// The largest value within `r` pixels of each pixel of `v` (`w` × `h`), along rows then columns:
+/// a square of side `2r + 1`.
+fn max_near(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let mut rows = vec![0.0f32; v.len()];
+    for y in 0..h {
+        let line = &v[y * w..(y + 1) * w];
+        for x in 0..w {
+            rows[y * w + x] = line[x.saturating_sub(r)..(x + r + 1).min(w)].iter().copied().fold(f32::MIN, f32::max);
+        }
+    }
+    let mut out = vec![0.0f32; v.len()];
+    for x in 0..w {
+        for y in 0..h {
+            out[y * w + x] = (y.saturating_sub(r)..(y + r + 1).min(h)).map(|k| rows[k * w + x]).fold(f32::MIN, f32::max);
+        }
+    }
+    out
+}
+
+impl SurfaceMaps {
+    /// These maps with the surface's relief taken from `depth` (one value per pixel, larger where
+    /// the surface is nearer, in any units) instead of its brightness, and with the layer tucked
+    /// under any fold that overlaps another. Unchanged when `depth` is not one value per pixel or
+    /// is flat.
+    #[must_use]
+    pub fn with_depth(mut self, depth: &[f32]) -> Self {
+        let (w, h) = (self.w, self.h);
+        if depth.len() != w * h || w == 0 || h == 0 {
+            return self;
+        }
+        let mut near: Vec<f32> = depth.iter().map(|d| if d.is_finite() { *d } else { 0.0 }).collect();
+        gauss_blur_n(&mut near, w, h, 1, self.scale * DEPTH_SMOOTH);
+        let (lo, hi) = near.iter().fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(*d), hi.max(*d)));
+        if hi - lo <= 1e-6 {
+            return self;
+        }
+        // The folds: the depth less its broad tilt, as the height the warp follows.
+        let mut tilt = near.clone();
+        gauss_blur_n(&mut tilt, w, h, 1, self.scale * DEPTH_TILT);
+        let mut height: Vec<f32> = near.iter().zip(&tilt).map(|(d, t)| d - t).collect();
+        stretch(&mut height);
+        self.height = height.into_iter().map(|v| v - 0.5).collect();
+        // The tuck: hidden where a surface close by is clearly nearer, so only the far side of a
+        // front fold's edge loses ink and the edge stays sharp along the front fold.
+        stretch(&mut near);
+        let r = ((self.scale * TUCK_REACH).round() as usize).max(1);
+        let front = max_near(&near, w, h, r);
+        self.tuck = Some(near.iter().zip(&front).map(|(d, f)| ((TUCK_JUMP + TUCK_SOFT - (f - d)) / TUCK_SOFT).clamp(0.0, 1.0)).collect());
+        self
+    }
 }
 
 /// The value at fraction `q` of `map` under the solid pixels of `px`, or `None` when nothing is
@@ -158,6 +242,11 @@ pub fn blend(px: &mut [[f32; 4]], maps: &SurfaceMaps, settings: Settings, linear
     let (warp_amount, shading, texture) = (clamp(settings.warp), clamp(settings.shading), clamp(settings.texture));
     if warp_amount > 0.0 {
         warp(px, maps, warp_amount, centre);
+    }
+    if let Some(tuck) = &maps.tuck {
+        for (p, t) in px.iter_mut().zip(tuck) {
+            p[3] *= t;
+        }
     }
     // The bright end of the light under the layer: there its colour stays as chosen. The sheen
     // is measured from the typical light, so only real highlights add it.
