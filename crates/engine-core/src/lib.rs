@@ -153,6 +153,7 @@ pub use cmd::smart_cmds;
 pub use cmd::smartselect_cmds;
 pub use cmd::solid_fill_cmds;
 pub use cmd::style_asl_cmds;
+pub use cmd::surface_blend_cmds;
 pub use cmd::swatch_cmds;
 pub use cmd::symmetry_cmds;
 pub use cmd::timeline_cmds;
