@@ -1,4 +1,4 @@
-# Images for arunramana/photocraft pull requests
+# Images for arunramana/photocraft and arunramana/craft-ai-integrations pull requests
 
 Screenshots and before/after images shown in the pull request descriptions. No code. Photos are resized, filtered and labelled; their credits:
 
@@ -11,7 +11,9 @@ Photos from Wikimedia Commons, resized, filtered and labelled: [Segelflieger vor
 ## 3 Reduce Lens Flare
 Photos from Wikimedia Commons, resized, filtered and labelled: [Imbros lens flare example](https://commons.wikimedia.org/wiki/File:20100525_Imbros_Marmaros_Turkey_example_of_Lens_Flare.jpg) by Ggia (CC BY-SA 3.0), [2015 12 jaizkibel 10](https://commons.wikimedia.org/wiki/File:2015_12_jaizkibel_10.JPG) by Joxemai (CC BY-SA 4.0), [Sunset on the Wings](https://commons.wikimedia.org/wiki/File:2014-365-258_Sunset_on_the_Wings_(15057413159).jpg) by cogdogblog (CC0).
 
-## 4 to 6 Blend Into Surface and Surface depth
+## 4 to 6 Blend Into Surface, and craft-ai-integrations 1 Surface depth
+Folders 4-, 5- and 6- are photocraft PRs 4 to 6; craft-ai-1-surface-depth is craft-ai-integrations PR 1. Its depth maps are of the silk photo below.
+
 - [Orange fabric textile cloth texture](https://commons.wikimedia.org/wiki/File:Orange_fabric_textile_cloth_texture.jpg) by Titus Tscharntke (public domain).
 - [China silk-crystalblue](https://commons.wikimedia.org/wiki/File:China_silk-crystalblue.jpg) by Party Fabrics (CC BY-SA 2.0).
 - [Blue Denim Fabric Texture](https://commons.wikimedia.org/wiki/File:Blue_Denim_Fabric_Texture_Free_Creative_Commons_(6816223272).jpg) by Pink Sherbet Photography (CC BY 2.0).
