@@ -12,7 +12,7 @@ Photos from Wikimedia Commons, resized, filtered and labelled: [Segelflieger vor
 Photos from Wikimedia Commons, resized, filtered and labelled: [Imbros lens flare example](https://commons.wikimedia.org/wiki/File:20100525_Imbros_Marmaros_Turkey_example_of_Lens_Flare.jpg) by Ggia (CC BY-SA 3.0), [2015 12 jaizkibel 10](https://commons.wikimedia.org/wiki/File:2015_12_jaizkibel_10.JPG) by Joxemai (CC BY-SA 4.0), [Sunset on the Wings](https://commons.wikimedia.org/wiki/File:2014-365-258_Sunset_on_the_Wings_(15057413159).jpg) by cogdogblog (CC0).
 
 ## 4 to 6 Blend Into Surface, and craft-ai-integrations 1 Surface depth
-Folders 4- to 7- are photocraft PRs 4 to 7 (7- is the drag, on the silk photo); craft-ai-1-surface-depth is craft-ai-integrations PR 1. Its depth maps are of the silk photo below.
+Folders 4- to 8- are photocraft PRs 4 to 8 (7- and 8- use the silk, orange and denim photos below); craft-ai-1-surface-depth is craft-ai-integrations PR 1. Its depth maps are of the silk photo below.
 
 - [Orange fabric textile cloth texture](https://commons.wikimedia.org/wiki/File:Orange_fabric_textile_cloth_texture.jpg) by Titus Tscharntke (public domain).
 - [China silk-crystalblue](https://commons.wikimedia.org/wiki/File:China_silk-crystalblue.jpg) by Party Fabrics (CC BY-SA 2.0).
