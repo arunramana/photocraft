@@ -1,6 +1,7 @@
-//! AI finish: a model that only drifts the colours changes nothing, its fine texture reaches the
-//! layer and nothing outside it, an edge it draws a pixel off leaves no rim, and the outline check
-//! passes a colour drift but fails a layer the model moved.
+//! AI finish: a model that only drifts the colours changes nothing, a texture the built-in result
+//! already has is not doubled, the model's fine texture reaches the layer and nothing outside it,
+//! an edge it draws a pixel off leaves no rim, and the outline check passes a colour drift but
+//! fails a layer the model moved.
 
 use super::*;
 
@@ -60,6 +61,16 @@ fn a_model_that_only_drifts_the_colours_leaves_the_layer_as_it_was() {
     let moved = (0..3).map(|c| (finished[centre][c] - layer[centre][c]).abs()).fold(0.0f32, f32::max);
     let drift = (0..3).map(|c| (drifted(&built)[centre][c] - built[centre][c]).abs()).fold(0.0f32, f32::max);
     assert!(moved < 0.1 * drift, "the layer moved {moved}, the model drifted {drift}");
+}
+
+#[test]
+fn an_answer_that_repeats_the_built_in_texture_does_not_double_it() {
+    // The built-in result already has a fine texture in the ink, and the model hands it back.
+    let layer: Vec<[f32; 4]> = textured(&layer(), 0.04).into_iter().zip(layer()).map(|(t, l)| if l[3] > 0.0 { t } else { l }).collect();
+    let built = composite(&layer, &cloth());
+    let mut finished = layer.clone();
+    finish_layer(&mut finished, &built, &built, W, H);
+    assert!(roughness(&finished) < 1.1 * roughness(&layer), "the texture stays as rough as it was");
 }
 
 #[test]
