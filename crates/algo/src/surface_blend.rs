@@ -4,8 +4,9 @@
 //! The surface is analysed once into three maps ([`analyse`]), all from its brightness in linear
 //! light:
 //!
-//! - **shading**: brightness blurred at about 0.6 % of the image size, the light and shadow of the
-//!   folds;
+//! - **shading**: brightness with the weave blurred away (0.2 % of the image size), then smoothed
+//!   by an edge-preserving (guided) filter over about 0.5 %, the light and shadow of the folds. A sharp fold keeps its edge here, so its shadow
+//!   reaches the ink as light, a band over the letters, instead of a line through them;
 //! - **detail**: brightness divided by shading, the fine weave around 1.0;
 //! - **height**: brightness blurred at 1.5 %, a smooth stand-in for the surface's relief.
 //!
@@ -17,10 +18,13 @@
 //! [`blend`] then warps the layer by the height map, measured from the height under the layer so
 //! it bends in place instead of sliding away. The shift is vertical only, as a camera looking
 //! down on the surface sees a raised fold: shifting both ways at once shears upright strokes.
-//! It multiplies the layer's colour by the shading, relative to the bright end of the light under
-//! the layer so that light ink also shows where the folds catch the light, and by the weave. It
-//! adds the surface's highlights back on top as a sheen, so folds also show through dark ink,
-//! which a multiply alone cannot brighten. The maps are kept apart from the blend so a live
+//! It multiplies the layer's colour by the shading, relative to the brightest light on the surface
+//! around the layer, and by the weave, the way ink printed on cloth is lit: a layer wholly in a
+//! fold's shadow comes out darker than one in the light. Printed ink also reflects less than the
+//! colour chosen on screen, so at full shading the colour is taken at [`INK`] of its value, which
+//! leaves white ink room to show the weave and the lit side of a fold instead of clipping to flat
+//! white. It adds the surface's highlights back on top as a sheen, so folds also show through dark
+//! ink, which a multiply alone cannot brighten. The maps are kept apart from the blend so a live
 //! preview can reuse them while the layer moves.
 //!
 //! Brightness follows a fold's slope rather than its height, so on glossy cloth the bend can
@@ -38,8 +42,13 @@ use crate::distort::remap;
 use crate::fxutil::gauss_blur_n;
 use crate::image::{Edge, Image};
 
-/// Shading blur, as a fraction of the image's longer side.
-const SHADING_SIGMA: f32 = 0.006;
+/// Blur that removes the weave before the shading filter, as a fraction of the image's longer side.
+const WEAVE_SIGMA: f32 = 0.002;
+/// Shading filter radius, as a fraction of the image's longer side.
+const SHADING_RADIUS: f32 = 0.005;
+/// Shading filter smoothing, in linear brightness squared: brightness steps much larger than its
+/// square root (a fold's edge) are kept, smaller ones (the weave) are smoothed away.
+const SHADING_EPS: f32 = 0.002;
 /// Height blur, as a fraction of the image's longer side.
 const HEIGHT_SIGMA: f32 = 0.015;
 /// Largest warp, at `warp` = 1, as a fraction of the image's longer side, for a height range of 1.
@@ -52,9 +61,11 @@ const DETAIL_RANGE: (f32, f32) = (0.3, 2.5);
 const SHEEN: f32 = 0.35;
 /// A pixel at least this opaque counts as part of the layer when measuring under it.
 const SOLID: f32 = 0.5;
-/// The quantile of the light under the layer at which it keeps its colour; it darkens below, so
-/// the lit side of a fold still shows on white ink instead of clipping.
-const LIT: f32 = 0.9;
+/// The quantile of the light on the analysed surface that counts as full light: the brightest
+/// cloth around the layer, short of a few specks.
+const FULL_LIGHT: f32 = 0.99;
+/// How much light printed ink reflects at full shading, as a share of its chosen colour.
+const INK: f32 = 0.85;
 /// How far around the layer to analyse, as a fraction of the image's longer side: three height
 /// blurs plus the largest warp, so the maps and the warp inside match a whole-image analysis.
 pub const MARGIN: f32 = 3.0 * HEIGHT_SIGMA + MAX_WARP + 0.01;
@@ -129,8 +140,12 @@ pub fn analyse(px: &[[f32; 4]], w: usize, h: usize, scale: usize, linear: bool) 
     let decode = decoder(linear);
     let lum: Vec<f32> = px[..n].iter().map(|p| luma([decode(p[0]), decode(p[1]), decode(p[2])]) * p[3].clamp(0.0, 1.0)).collect();
     let scale = scale.max(w).max(h) as f32;
-    let mut shading = lum.clone();
-    gauss_blur_n(&mut shading, w, h, 1, scale * SHADING_SIGMA);
+    let radius = (scale * SHADING_RADIUS).round().max(1.0) as usize;
+    // The weave is blurred away first, so a coarse, contrasty weave (denim's white threads) can't
+    // pass the filter as edges; the folds are broader and keep theirs.
+    let mut base = lum.clone();
+    gauss_blur_n(&mut base, w, h, 1, scale * WEAVE_SIGMA);
+    let shading = crate::matting::guided_filter_gray(&base, &base, w, h, radius, SHADING_EPS);
     let detail = lum.iter().zip(&shading).map(|(l, s)| (l + 1e-4) / (s + 1e-4)).collect();
     let mut height = lum;
     gauss_blur_n(&mut height, w, h, 1, scale * HEIGHT_SIGMA);
@@ -248,10 +263,14 @@ pub fn blend(px: &mut [[f32; 4]], maps: &SurfaceMaps, settings: Settings, linear
             p[3] *= t;
         }
     }
-    // The bright end of the light under the layer: there its colour stays as chosen. The sheen
-    // is measured from the typical light, so only real highlights add it.
-    let Some(lit) = quantile_under(&maps.shading, px, LIT).filter(|t| *t > 1e-6) else { return true };
+    // Full light is the brightest cloth around the layer, so a layer in shadow takes the shadow.
+    // The sheen is measured from the typical light under the layer, so only real highlights add it.
+    let lit = quantile(&mut maps.shading.clone(), FULL_LIGHT);
+    if lit <= 1e-6 {
+        return true;
+    }
     let typical = quantile_under(&maps.shading, px, 0.5).unwrap_or(lit).max(1e-6);
+    let ink = 1.0 - shading * (1.0 - INK);
     let decode = decoder(linear);
     let encode = |v: f32| if linear { v.max(0.0) } else { linear_to_srgb(v.clamp(0.0, 1.0)) };
     for (i, p) in px.iter_mut().enumerate() {
@@ -259,7 +278,7 @@ pub fn blend(px: &mut [[f32; 4]], maps: &SurfaceMaps, settings: Settings, linear
             continue;
         }
         let light = (maps.shading[i] / lit).clamp(0.0, MAX_LIGHT);
-        let gain = (1.0 + shading * (light - 1.0)) * maps.detail[i].clamp(DETAIL_RANGE.0, DETAIL_RANGE.1).powf(texture);
+        let gain = ink * (1.0 + shading * (light - 1.0)) * maps.detail[i].clamp(DETAIL_RANGE.0, DETAIL_RANGE.1).powf(texture);
         let sheen = SHEEN * shading * typical * (maps.shading[i] / typical - 1.0).clamp(0.0, MAX_LIGHT);
         for v in &mut p[..3] {
             *v = encode(decode(*v) * gain + sheen);

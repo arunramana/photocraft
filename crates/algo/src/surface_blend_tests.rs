@@ -1,6 +1,8 @@
-//! Blend Into Surface: a flat surface leaves the layer alone, shadows darken it only where they
-//! fall and light ink still shows the lit side of a fold, folds bend it in place without shearing
-//! it, the weave shows only with texture on, and an empty layer is reported.
+//! Blend Into Surface: a flat surface only dims the layer evenly, as printed ink, and leaves it
+//! alone with shading off; shadows darken it only where they fall, also when it lies wholly in
+//! one, and light ink still shows the lit side of a fold; a sharp fold's edge stays sharp in the
+//! light, while a contrasty weave is not taken for light; folds bend it in place without shearing it, the weave shows only with texture on, and an
+//! empty layer is reported.
 
 use super::*;
 
@@ -61,9 +63,40 @@ fn max_difference(a: &[[f32; 4]], b: &[[f32; 4]]) -> f32 {
 }
 
 #[test]
-fn a_flat_surface_leaves_the_layer_unchanged() {
+fn a_flat_surface_only_dims_the_layer_evenly_and_shading_off_leaves_it_alone() {
     let flat = surface(|_, _| 0.3);
-    assert!(max_difference(&blended(&flat, ALL), &bar()) < 1e-3);
+    assert!(max_difference(&blended(&flat, Settings { shading: 0.0, ..ALL }), &bar()) < 1e-3, "shading off: the colour is exact");
+    let out = blended(&flat, ALL);
+    let solid: Vec<[f32; 4]> = out.iter().filter(|p| p[3] > 0.0).copied().collect();
+    let first = solid[0];
+    assert!(solid.iter().all(|p| max_difference(&[*p], &[first]) < 1e-3), "every pixel of the layer is lit alike");
+    let (was, now) = (bar()[35 * W + 50], first);
+    assert!((0..3).all(|c| now[c] < was[c]), "printed ink is darker than its screen colour ({was:?} → {now:?})");
+    let ratio = |p: [f32; 4]| srgb_to_linear(p[0]) / srgb_to_linear(p[1]);
+    assert!((ratio(now) - ratio(was)).abs() < 0.01 * ratio(was), "and keeps its hue");
+}
+
+#[test]
+fn a_layer_wholly_in_a_shadow_comes_out_darker_than_in_the_light() {
+    // The whole bar (rows 30..50) inside a band of shadow, with lit cloth above and below it.
+    let in_shadow = surface(|_, y| if (25..55).contains(&y) { 0.1 } else { 0.4 });
+    let in_light = surface(|_, _| 0.4);
+    let settings = Settings { warp: 0.0, texture: 0.0, ..ALL };
+    let (dark, lit) = (mean_luma(&blended(&in_shadow, settings), 20..100), mean_luma(&blended(&in_light, settings), 20..100));
+    assert!(dark < lit * 0.6, "the shadow darkens a layer that lies wholly in it ({lit} vs {dark})");
+}
+
+#[test]
+fn the_ink_beside_a_sharp_fold_takes_the_light_of_its_own_side() {
+    // A sharp edge between lit and shadowed cloth at x = 60, on a surface that is part of a large
+    // photo, so the shading filter spans several pixels. With the weave off, the ink a few pixels
+    // on the lit side of the edge must not dim towards the shadow: the edge stays sharp in the light.
+    let step = surface(|x, _| if x >= 60 { 0.08 } else { 0.4 });
+    let mut px = bar();
+    assert!(blend(&mut px, &analyse(&step, W, H, 1200, false), Settings { warp: 0.0, texture: 0.0, ..ALL }, false));
+    let (far, near) = (mean_luma(&px, 15..45), mean_luma(&px, 54..58));
+    assert!(near > far * 0.95, "the ink next to the edge keeps its side's light ({far} vs {near})");
+    assert!(mean_luma(&px, 62..66) < far * 0.6, "and just past it takes the shadow");
 }
 
 #[test]
@@ -108,6 +141,23 @@ fn folds_bend_the_layer_but_keep_it_in_place() {
     assert!(moved > 50, "the edges of the bar move with the folds ({moved} px)");
     let ((x0, y0), (x1, y1)) = (centroid(&bar()), centroid(&out));
     assert!((x1 - x0).abs() < 1.5 && (y1 - y0).abs() < 1.5, "the bar stays centred ({x0},{y0} → {x1},{y1})");
+}
+
+#[test]
+fn a_contrasty_weave_is_not_taken_for_light() {
+    // Denim-like threads, dark and bright, on an even light, on a surface that is part of a large
+    // photo. The bright threads are weave, not the brightest light, so the ink keeps the level it
+    // gets on cloth of the same average brightness without threads.
+    let threads = surface(|x, y| if (x / 2 + y / 2) % 2 == 0 { 0.6 } else { 0.05 });
+    let even = surface(|_, _| 0.325);
+    let settings = Settings { warp: 0.0, texture: 0.0, ..ALL };
+    let at = |surf: &[[f32; 4]]| {
+        let mut px = bar_of([1.0; 4]);
+        assert!(blend(&mut px, &analyse(surf, W, H, 1200, false), settings, false));
+        mean_luma(&px, 20..100)
+    };
+    let (woven, plain) = (at(&threads), at(&even));
+    assert!(woven > plain * 0.85, "the threads don't dim the ink ({plain} vs {woven})");
 }
 
 #[test]
