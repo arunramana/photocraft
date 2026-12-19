@@ -54,6 +54,8 @@ pub(crate) enum DialogPick {
     PatternPhase,
     /// A click on the image moves a filter preview's view to the point.
     Locator,
+    /// A drag on the image moves the layer Blend Into Surface blends (`surface_blend_drag`).
+    SurfaceMove,
 }
 
 /// The pipette's tip, at the bottom left of its 24-unit icon box.
@@ -102,6 +104,9 @@ pub(crate) fn armed(app: &PhotocraftApp) -> Option<DialogPick> {
     // The phase drag belongs to the Pattern Fill dialog while it is the top: a dialog opened above it takes the canvas.
     if dialogs.get_by_id::<PatternFillDialog>(top).is_some() && super::pattern_fill_ui::drag_target(app).is_some() {
         return Some(DialogPick::PatternPhase);
+    }
+    if super::surface_blend_drag::armed(app) {
+        return Some(DialogPick::SurfaceMove);
     }
     super::filter_preview_ui::locator(app).is_some().then_some(DialogPick::Locator)
 }
@@ -452,7 +457,9 @@ pub(crate) fn cursor(app: &PhotocraftApp, pick: DialogPick) -> Cursor {
             pipette(badge)
         }
         DialogPick::CurvesPoint => pipette(None),
-        DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::PatternPhase => Cursor::System(CursorIcon::Move),
+        DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::PatternPhase | DialogPick::SurfaceMove => {
+            Cursor::System(CursorIcon::Move)
+        }
         DialogPick::Locator => Cursor::Painted(PaintedCursor::Locator),
     }
 }

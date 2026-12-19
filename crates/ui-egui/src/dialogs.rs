@@ -1088,6 +1088,7 @@ pub(crate) mod rotate_canvas_ui;
 pub(crate) mod save_formats_customize;
 #[cfg(test)]
 mod scale_effects_layout_tests;
+pub(crate) mod surface_blend_drag;
 
 #[cfg(test)]
 mod auto_align_no_match_tests;

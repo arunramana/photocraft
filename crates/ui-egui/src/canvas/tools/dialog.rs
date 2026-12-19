@@ -1,5 +1,6 @@
 //! The dialog family: the canvas tool that runs while a hosted dialog arms a pick on the canvas (an eyedropper,
-//! a Curves point, a shadow or gradient drag, the filter locator, the Pattern Fill phase drag).
+//! a Curves point, a shadow or gradient drag, the filter locator, the Pattern Fill phase drag, the Blend Into Surface
+//! move).
 //!
 //! Which pick applies, and what each does, is `dialogs::canvas_input`'s; this file only maps the host's pointer
 //! calls onto those functions in document units.
@@ -14,6 +15,7 @@ use craft::ui::primitives::Draw;
 use super::{FamilyTool, ToolScope};
 use crate::canvas::document_display::CanvasHost;
 use crate::dialogs::canvas_input::{self, DialogPick};
+use crate::dialogs::surface_blend_drag;
 use crate::pattern_fill_ui::{self, PhaseDrag};
 use crate::state::Tool;
 
@@ -29,6 +31,8 @@ pub(crate) struct DialogTools {
     mods: Mods,
     /// The Pattern Fill drag, from its press to its release.
     phase: Option<PhaseDrag>,
+    /// The Blend Into Surface move the dialog held at the press, from its press to its release.
+    moved_from: Option<(i64, i64)>,
 }
 
 /// The pointer's document point: the one mapping from screen points to document units for the canvas tools of
@@ -112,6 +116,10 @@ impl CanvasTool for DialogTool<'_> {
                     state.phase = pattern_fill_ui::press(app, at);
                     (state.phase.is_some(), false)
                 }
+                DialogPick::SurfaceMove => {
+                    state.moved_from = surface_blend_drag::press(app);
+                    (state.moved_from.is_some(), false)
+                }
             }
         });
         if !took {
@@ -153,6 +161,13 @@ impl CanvasTool for DialogTool<'_> {
             DialogPick::SatinDrag => {
                 canvas_input::drag_satin(app, false, total);
             }
+            DialogPick::SurfaceMove => {
+                if let Some(from) = state.moved_from
+                    && !surface_blend_drag::drag(app, from, total)
+                {
+                    state.moved_from = None;
+                }
+            }
             DialogPick::PatternPhase => {
                 // `false`: a pick change, an unlink or an outside phase change ended the gesture.
                 if let Some(mut drag) = state.phase.take()
@@ -181,6 +196,9 @@ impl CanvasTool for DialogTool<'_> {
             if let Some(drag) = state.phase.take() {
                 pattern_fill_ui::release(app, drag, at);
             }
+            if let (DialogPick::SurfaceMove, Some(from), Some(start)) = (pick, state.moved_from.take(), press) {
+                surface_blend_drag::drag(app, from, [at[0] - start[0], at[1] - start[1]]);
+            }
             canvas_input::release(app, pick);
         });
         self.state.press = None;
@@ -195,10 +213,15 @@ impl CanvasTool for DialogTool<'_> {
         false
     }
 
-    /// The drags that move content (the pattern's phase, a shadow's or Satin's offset, a gradient's offset) follow every move from
+    /// The drags that move content (the pattern's phase, a shadow's or Satin's offset, a gradient's offset, the layer
+    /// Blend Into Surface moves) follow every move from
     /// the press, so a move of a pixel or two moves it, as production's dialog drags; none of them reads a click.
     fn takes_every_move(&self) -> bool {
-        self.state.press.is_some() && matches!(self.pick, DialogPick::PatternPhase | DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag)
+        self.state.press.is_some()
+            && matches!(
+                self.pick,
+                DialogPick::PatternPhase | DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::SurfaceMove
+            )
     }
 
     fn paint(&self, _draw: &Draw<'_>, _cx: &ToolContext<'_>) {}

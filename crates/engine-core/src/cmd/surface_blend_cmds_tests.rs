@@ -1,6 +1,8 @@
 //! Filter › Distort › Blend Into Surface: a layer takes the shadows of the image under it, only
 //! the image around the layer counts, an empty layer is reported and left alone, and a layer with
-//! nothing under it or a smart object is refused, and AI folds with no model set up say so.
+//! nothing under it or a smart object is refused, and AI folds with no model set up say so. A
+//! layer moved while it is blended ends up as if moved first, and a move that would leave
+//! something behind is refused.
 
 use photocraft_doc::LayerId;
 use photocraft_geom::Rect;
@@ -62,6 +64,49 @@ fn the_layer_takes_the_shadow_of_the_image_under_it() {
     let px = pixels(&active_surface(&s));
     let (lit, shaded) = (mean_red(&px, 12..40), mean_red(&px, 56..84));
     assert!(shaded < lit - 0.1, "the bar is darker over the shadow ({lit} vs {shaded})");
+}
+
+/// The scene with the bar only over the lit left half (x 8..40).
+fn lit_bar_scene() -> Session {
+    let mut s = scene(false);
+    let text = s.active().unwrap().active_layer.unwrap();
+    paint(&mut s, text, |x, y| if (24..40).contains(&y) && (8..40).contains(&x) { [0.9, 0.5, 0.2, 1.0] } else { [0.0; 4] });
+    s
+}
+
+#[test]
+fn a_layer_moved_while_blended_ends_up_as_if_moved_first() {
+    let mut first = lit_bar_scene();
+    first.execute("layer.translate", json!({"dx": 32, "dy": 2})).unwrap();
+    first.execute(BLEND_INTO_SURFACE, json!({})).unwrap();
+    let mut together = lit_bar_scene();
+    let result = together.execute(BLEND_INTO_SURFACE, json!({"horizontal": 32, "vertical": 2})).unwrap();
+    assert_eq!(result["changed"], true);
+    let px = pixels(&active_surface(&together));
+    assert_eq!(px, pixels(&active_surface(&first)), "one step gives what moving and then blending gives");
+    assert!(px[(30 * W + 20) as usize][3] == 0.0, "nothing stays where the bar was");
+    // Moved from the lit half onto the shadow's edge (x 48), the bar darkens past the edge only.
+    assert!(mean_red(&px, 52..70) < mean_red(&px, 40..47) - 0.1, "the bar takes the shadow where it lands");
+}
+
+/// What a refusal test names, and the step that sets it up on the scene.
+type Setup = (&'static str, fn(&mut Session));
+
+#[test]
+fn a_move_that_would_leave_something_behind_is_refused_and_changes_nothing() {
+    let setups: [Setup; 3] = [
+        ("a selection", |s| drop(s.execute("select.rect", json!({"x": 0, "y": 0, "width": 48, "height": 64})).unwrap())),
+        ("a locked position", |s| drop(s.execute("layer.lockLayers", json!({"position": true})).unwrap())),
+        ("a mask", |s| drop(s.execute("layer.layerMask.revealAll", json!({})).unwrap())),
+    ];
+    for (what, setup) in setups {
+        let mut s = lit_bar_scene();
+        setup(&mut s);
+        let before = pixels(&active_surface(&s));
+        assert!(s.execute(BLEND_INTO_SURFACE, json!({"horizontal": 48})).is_err(), "a move with {what} is refused");
+        assert_eq!(pixels(&active_surface(&s)), before, "{what}: nothing changed");
+        assert!(s.execute(BLEND_INTO_SURFACE, json!({})).is_ok(), "{what}: blending in place still works");
+    }
 }
 
 /// A wide canvas whose photo has gentle folds, plus deep high-contrast folds on its far right

@@ -136,14 +136,15 @@ fn picture(app: &PhotocraftApp, ctx: &egui::Context, id: DialogId, composite: Op
 
 /// The top dialog, when it has the preview pane: the image under it is then the preview's locator (another dialog
 /// opened over it takes the input). Not while the image is something else of the dialog's: the Blur Gallery's pins
-/// (`blur_pins`) or a dropper armed on the canvas.
+/// (`blur_pins`), Blend Into Surface's move or a dropper armed on the canvas.
 pub(crate) fn locator(app: &PhotocraftApp) -> Option<DialogId> {
     if app.dialog_dropper.is_some() {
         return None;
     }
     let id = app.framework.dialogs.stack().top()?;
     let key = app.framework.dialogs.get_by_id::<HostedParamDialog>(id)?.key()?;
-    (shows(key) && !crate::blur_pins::handles(key)).then_some(id)
+    // Blend Into Surface's drag moves its layer instead (`surface_blend_drag`).
+    (shows(key) && !crate::blur_pins::handles(key) && key != photocraft_engine::surface_blend_cmds::BLEND_INTO_SURFACE).then_some(id)
 }
 
 /// Centre the top dialog's preview pane on document point `point`, clamped to the image, as a click on the image
