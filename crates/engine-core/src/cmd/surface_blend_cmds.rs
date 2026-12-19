@@ -11,11 +11,17 @@
 //! under a fold that overlaps another. The model sees only the area around the layer, with
 //! [`surface_blend::DEPTH_MARGIN`] around it so it can tell which fold is in front.
 //!
+//! `finish` gives the result a last pass with the model the person chose for the shared Craft AI
+//! tool "AI finish" (`ai`, desktop only; see `finish_ai`): the layer gains the model's printed-ink
+//! texture but keeps its colour, light and outline ([`photocraft_algo::ai_finish`]). When the model
+//! moved or redrew the layer, its pass is not used and the result says so. `none` is the default.
+//!
 //! `horizontal` and `vertical` move the layer by that many pixels before it is blended, so the
 //! dialog can drag the layer over the image and preview it bending to each new place; OK moves and
 //! blends in one step. A move is refused where it would leave something behind: a selection (the
 //! filter only writes inside it), a locked position, or a mask or linked pattern that would stay put.
 
+use photocraft_algo::ai_finish;
 use photocraft_algo::surface_blend::{self, Settings};
 use photocraft_color::{ColorMode, SampleType};
 use photocraft_doc::{Document, LayerContent, LayerId};
@@ -37,6 +43,21 @@ const AI: &str = "ai";
 
 fn bad(msg: String) -> EngineError {
     EngineError::BadParams { cmd: BLEND_INTO_SURFACE.into(), msg }
+}
+
+/// Whether the result gets an AI finish, as `finish` takes it and the result reports it.
+const NONE: &str = "none";
+
+/// What the AI finish model is asked to do.
+const INSTRUCTION: &str = "Make the lettering or artwork look printed onto this surface: the ink follows every fold, picks up its sheen and shadows, and the surface's texture shows through. Keep every shape, size and position exactly the same. Keep the surface unchanged.";
+
+/// `finish`, defaulting to none.
+fn finish(p: &Value) -> Result<&'static str> {
+    match p.get("finish").and_then(Value::as_str) {
+        None | Some(NONE) => Ok(NONE),
+        Some(AI) => Ok(AI),
+        Some(other) => Err(bad(format!("unknown finish \"{other}\" (none or ai)"))),
+    }
 }
 
 /// `folds`, defaulting to the surface's brightness.
@@ -158,6 +179,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: BLEND_INTO_SURFACE.into(), msg });
     }
     let folds = folds(p)?;
+    let finish = finish(p)?;
     let (dx, dy) = shift(p);
     let moved = (dx, dy) != (0, 0);
     if let Some(msg) = moved.then(|| move_refusal(&d.doc, id)).flatten() {
@@ -165,6 +187,12 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if folds == AI {
         ai_ready()?;
+    }
+    if finish == AI {
+        if d.doc.depth == SampleType::F32 {
+            return Err(bad("AI finish works in 8- and 16-bit documents only".into()));
+        }
+        finish_ready()?;
     }
     // The area around the layer is measured in one buffer: refuse one it can't hold.
     let margin = if folds == AI { surface_blend::DEPTH_MARGIN } else { surface_blend::MARGIN };
@@ -185,6 +213,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         "shading": p.get("shading").cloned().unwrap_or(json!(80)),
         "texture": p.get("texture").cloned().unwrap_or(json!(30)),
         "folds": folds,
+        "finish": finish,
         "horizontal": dx,
         "vertical": dy,
     });
@@ -194,6 +223,8 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
     let settings = settings(&stored);
     let blended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = std::sync::Arc::clone(&blended);
+    let finished = std::sync::Arc::new(std::sync::Mutex::new(None::<&'static str>));
+    let told = std::sync::Arc::clone(&finished);
     lens_cmds::try_run_filter(
         s,
         BLEND_INTO_SURFACE,
@@ -211,12 +242,23 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
             };
             // The depth is measured on the worker: the model takes about a second.
             let depth = if folds == AI { Some(ai_depth(&below, area)?) } else { None };
-            let (out, any) = blend_surface(surf, &below, area, scale, settings, depth.as_deref());
+            let (mut out, any) = blend_surface(surf, &below, area, scale, settings, depth.as_deref());
             seen.store(any, std::sync::atomic::Ordering::Relaxed);
+            if finish == AI && any {
+                // The model takes a few seconds, so it runs on the worker too.
+                let note = ai_finish_surface(&mut out, &below, area)?;
+                *told.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(note);
+            }
             Ok(out)
         },
-        // An empty layer has nothing to print: the result says so.
-        move |id, ms| json!({ "layer": id.0, "changed": blended.load(std::sync::atomic::Ordering::Relaxed), "folds": folds, "horizontal": dx, "vertical": dy, "ms": ms }),
+        // An empty layer has nothing to print: the result says so, and whether the AI finish was used.
+        move |id, ms| {
+            let mut r = json!({ "layer": id.0, "changed": blended.load(std::sync::atomic::Ordering::Relaxed), "folds": folds, "finish": finish, "horizontal": dx, "vertical": dy, "ms": ms });
+            if let Some(note) = *finished.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+                r["finishNote"] = json!(note);
+            }
+            r
+        },
     )
 }
 
@@ -245,6 +287,52 @@ fn ai_depth(_: &[[f32; 4]], _: Rect) -> Result<Vec<f32>> {
     ai_ready().map(|()| Vec::new())
 }
 
+/// The finish's report when the model kept the layer's outline and its texture was used.
+const FINISHED: &str = "AI finish applied";
+/// The finish's report when the model moved or redrew the layer, so the built-in result stays.
+const KEPT_BUILT_IN: &str = "AI finish not used: the model moved or redrew the layer, so the built-in result was kept";
+
+/// Gives the blended layer `surf` (over `below`, both covering `area`) the AI finish, and says
+/// whether it was used.
+#[cfg(not(target_arch = "wasm32"))]
+fn ai_finish_surface(surf: &mut Surface, below: &[[f32; 4]], area: Rect) -> Result<&'static str> {
+    let fmt = surf.format();
+    let (w, h) = (area.width() as usize, area.height() as usize);
+    let mut layer = vec![[0.0f32; 4]; w * h];
+    surf.read_rgba_into(area, &mut layer);
+    let built = ai_finish::composite(&layer, below);
+    let ai = crate::cmd::finish_ai::finish(&built, w, h, INSTRUCTION).map_err(EngineError::Other)?;
+    if ai_finish::edges_kept(&layer, &built, &ai, w, h) < ai_finish::KEEP {
+        return Ok(KEPT_BUILT_IN);
+    }
+    ai_finish::finish_layer(&mut layer, &built, &ai, w, h);
+    let n = fmt.channels();
+    let mut data = vec![0.0f32; w * h * n];
+    for (q, o) in layer.iter().zip(data.chunks_exact_mut(n)) {
+        from_rgba_into(&fmt, *q, o);
+    }
+    surf.write_region(area, &data);
+    surf.prune();
+    Ok(FINISHED)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn ai_finish_surface(_: &mut Surface, _: &[[f32; 4]], _: Rect) -> Result<&'static str> {
+    finish_ready().map(|()| KEPT_BUILT_IN)
+}
+
+/// `Err` saying why the AI finish can't run, before anything starts.
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_ready() -> Result<()> {
+    crate::cmd::finish_ai::ready()
+        .map_err(|reason| bad(format!("AI finish isn't set up ({reason}). Choose a model for AI finish in Set up AI, or leave Finish at None.")))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn finish_ready() -> Result<()> {
+    Err(bad("AI finish needs the desktop app; leave Finish at None".into()))
+}
+
 /// A pixel layer above something, in an RGB or Grayscale document.
 fn enabled(s: &Session) -> std::result::Result<(), String> {
     crate::filters::has_filterable_layer(s)?;
@@ -264,7 +352,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Blend Into Surface…",
         menu: &["Filter", "Distort"],
         shortcut: None,
-        params: r##"{"folds":"light|ai"="light","warp":0..100=50,"shading":0..100=80,"texture":0..100=30,"horizontal":-30000..30000=0,"vertical":-30000..30000=0,"layer":id?} (horizontal, vertical: pixels to move the layer before blending it, refused with a selection, a locked position, a mask or a linked pattern; folds ai: depth from the model chosen for the shared Surface depth tool, desktop only, which also tucks the layer under overlapping folds; refused in words when none is set up)"##,
+        params: r##"{"folds":"light|ai"="light","finish":"none|ai"="none","warp":0..100=50,"shading":0..100=80,"texture":0..100=30,"horizontal":-30000..30000=0,"vertical":-30000..30000=0,"layer":id?} (horizontal, vertical: pixels to move the layer before blending it, refused with a selection, a locked position, a mask or a linked pattern; folds ai: depth from the model chosen for the shared Surface depth tool, desktop only, which also tucks the layer under overlapping folds; refused in words when none is set up; finish ai: a last pass by the model chosen for the shared AI finish tool, desktop only, 8 and 16 bits, keeping the layer's colour, light and outline, not used when the model moved the layer, as finishNote says)"##,
         enabled,
         run: blend_into_surface,
         journal: true,

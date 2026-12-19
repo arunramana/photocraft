@@ -677,7 +677,8 @@ fn hdr_toning(params: &mut Vec<Param>) {
 // --- Blend Into Surface --------------------------------------------------------------------------------------
 
 /// Blend Into Surface's Folds From menu in words: the surface's brightness, the default, and the depth from the AI
-/// model the person set up for the shared Surface depth tool.
+/// model the person set up for the shared Surface depth tool. Its Finish menu: none, the default, or a last pass by
+/// the model set up for the shared AI finish tool.
 fn blend_into_surface(params: &mut [Param]) {
     // The move is whole document pixels, typed or dragged on the canvas (`surface_blend_drag`): a field, not a slider
     // across ±30,000 px.
@@ -687,6 +688,18 @@ fn blend_into_surface(params: &mut [Param]) {
         {
             p.kind = ParamKind::int(Some(min as i64), Some(max as i64), 0);
             p.unit = Some(craft::ui::runtime::env::UnitKind::Pixels);
+        }
+    }
+    if let Some(finish) = row(params, "finish") {
+        finish.label = Label::from(tl!("Finish"));
+        if let ParamKind::Choice { options, .. } = &mut finish.kind {
+            for (id, label) in options.iter_mut() {
+                match id.as_str() {
+                    "none" => *label = Label::from(tl!("None")),
+                    "ai" => *label = Label::from(tl!("AI Finish")),
+                    _ => {}
+                }
+            }
         }
     }
     let Some(folds) = row(params, "folds") else { return };
