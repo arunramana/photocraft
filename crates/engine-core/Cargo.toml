@@ -71,8 +71,8 @@ tempfile = "3"
 dirs = "7"
 # Blend Into Surface's AI depth: the shared Craft AI client runs Depth Anything V2 Small on its
 # built-in rten engine. Pinned to the fork's main that adds `image.depth` (not yet on storytold's main).
-craft-ai-client = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "4f2fa1efc31272dac52815dd0c34ee6056034384", features = ["rten"] }
-craft-ai-core = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "4f2fa1efc31272dac52815dd0c34ee6056034384" }
+craft-ai-client = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "5ade7c8facb60494816309625f68c559c98455c5", features = ["rten"] }
+craft-ai-core = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "5ade7c8facb60494816309625f68c559c98455c5" }
 # The picture to that model and its depth back (the png 0.18 already in the tree).
 png = "0.18"
 
@@ -106,4 +106,4 @@ png = "0.18"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Blend Into Surface's AI tests: a shared AI store in a temporary folder, never the person's own.
-craft-ai-native = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "4f2fa1efc31272dac52815dd0c34ee6056034384" }
+craft-ai-native = { git = "https://github.com/arunramana/craft-ai-integrations", rev = "5ade7c8facb60494816309625f68c559c98455c5" }
