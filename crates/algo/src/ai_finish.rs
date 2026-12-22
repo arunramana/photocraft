@@ -13,6 +13,10 @@ use crate::matting::gaussian_blur;
 /// the model gives: detail finer than this comes from the model.
 pub const DETAIL_SIGMA: f32 = 3.0;
 
+/// How much of the model's detail the layer takes: at half, the ink gains a printed surface without
+/// looking like puff paint.
+pub const STRENGTH: f32 = 0.5;
+
 /// The share of the layer's outline the model must keep for its pass to be used.
 pub const KEEP: f32 = 0.85;
 
@@ -73,11 +77,11 @@ pub fn edges_kept(layer: &[[f32; 4]], built: &[[f32; 4]], ai: &[[f32; 4]], w: us
     if outline == 0 { 1.0 } else { kept as f32 / outline as f32 }
 }
 
-/// Swaps the layer's fine detail for the model's: each visible pixel of `layer` gains the detail of
-/// `ai` finer than [`DETAIL_SIGMA`] and loses that of `built`, so its colour and light stay the
-/// built-in result's. The swap fades out towards the layer's outline, where an edge the model
-/// drew a pixel off would otherwise leave a dark or light rim. Alpha and transparent pixels are
-/// left as they are.
+/// Swaps the layer's fine detail for the model's: each visible pixel of `layer` gains [`STRENGTH`]
+/// of the detail of `ai` finer than [`DETAIL_SIGMA`] and loses as much of that of `built`, so its
+/// colour and light stay the built-in result's. The swap fades out towards the layer's outline,
+/// where an edge the model drew a pixel off would otherwise leave a dark or light rim. Alpha and
+/// transparent pixels are left as they are.
 pub fn finish_layer(layer: &mut [[f32; 4]], built: &[[f32; 4]], ai: &[[f32; 4]], w: usize, h: usize) {
     let alpha: Vec<f32> = layer.iter().map(|p| p[3].clamp(0.0, 1.0)).collect();
     // None on the outline (blurred alpha one half), rising smoothly to full well inside.
@@ -88,7 +92,7 @@ pub fn finish_layer(layer: &mut [[f32; 4]], built: &[[f32; 4]], ai: &[[f32; 4]],
         let (b_soft, a_soft) = (gaussian_blur(&b, w, h, DETAIL_SIGMA), gaussian_blur(&a, w, h, DETAIL_SIGMA));
         for (i, p) in layer.iter_mut().enumerate() {
             if p[3] > 0.0 {
-                p[c] = (p[c] + depth[i] * ((a[i] - a_soft[i]) - (b[i] - b_soft[i]))).clamp(0.0, 1.0);
+                p[c] = (p[c] + STRENGTH * depth[i] * ((a[i] - a_soft[i]) - (b[i] - b_soft[i]))).clamp(0.0, 1.0);
             }
         }
     }
