@@ -96,6 +96,7 @@ pub mod surface_blend;
 pub mod tone;
 pub mod transform;
 pub mod trap;
+pub mod unroll;
 pub mod vanishing;
 pub mod vectorscope;
 mod video;
