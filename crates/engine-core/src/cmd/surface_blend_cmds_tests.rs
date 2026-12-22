@@ -183,3 +183,18 @@ fn ai_folds_with_no_model_set_up_are_refused_in_words_and_change_nothing() {
     // The folds from the brightness still work.
     assert_eq!(s.execute(BLEND_INTO_SURFACE, json!({"folds": "light"})).unwrap()["changed"], true);
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_ai_finish_with_no_model_set_up_is_refused_in_words_and_changes_nothing() {
+    let dir = super::super::finish_ai::TEST_DIR.get_or_init(|| tempfile::tempdir().unwrap().keep());
+    assert!(!dir.join("connections.json").exists());
+    let mut s = scene(true);
+    let before = pixels(&active_surface(&s));
+    let e = s.execute(BLEND_INTO_SURFACE, json!({"finish": "ai"})).unwrap_err();
+    assert!(e.to_string().contains("Set up AI"), "{e}");
+    assert_eq!(pixels(&active_surface(&s)), before);
+    assert!(s.execute(BLEND_INTO_SURFACE, json!({"finish": "polish"})).is_err(), "an unknown finish is refused");
+    // Without the finish the blend still works.
+    assert_eq!(s.execute(BLEND_INTO_SURFACE, json!({"finish": "none"})).unwrap()["changed"], true);
+}

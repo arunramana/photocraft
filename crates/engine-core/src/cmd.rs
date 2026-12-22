@@ -71,6 +71,8 @@ pub mod export_preset_cmds;
 pub mod exr_cmds;
 pub mod extra_cmds;
 pub mod file_cmds;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod finish_ai;
 pub mod float_cmds;
 pub mod font_library_cmds;
 pub mod frame_cmds;
