@@ -78,11 +78,13 @@ const DEPTH_SMOOTH: f32 = 0.004;
 /// The blur whose result is taken away from the depth, as a fraction of the image's longer side:
 /// what is left is the folds, without the photo's overall tilt towards the camera.
 const DEPTH_TILT: f32 = 0.08;
-/// How far a front fold can hide the layer behind it, as a fraction of the image's longer side.
-const TUCK_REACH: f32 = 0.012;
+/// How far a front fold can hide the layer behind it, as a fraction of the image's longer side:
+/// a thin strip, so a letter reads as tucked under the fold rather than cut away beside it.
+const TUCK_REACH: f32 = 0.006;
 /// How much nearer (of the depth range around the layer) a surface within [`TUCK_REACH`] must be
-/// before it hides the layer; with [`TUCK_SOFT`], the width of the fade from shown to hidden.
-const TUCK_JUMP: f32 = 0.10;
+/// before it hides the layer, so a ripple hides nothing; with [`TUCK_SOFT`], the width of the fade
+/// from shown to hidden.
+const TUCK_JUMP: f32 = 0.15;
 const TUCK_SOFT: f32 = 0.03;
 
 /// How strongly each cue is applied, each 0..=1.
