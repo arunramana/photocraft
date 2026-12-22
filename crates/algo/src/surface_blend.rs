@@ -20,12 +20,13 @@
 //! down on the surface sees a raised fold: shifting both ways at once shears upright strokes.
 //! It multiplies the layer's colour by the shading, relative to the brightest light on the surface
 //! around the layer, and by the weave, the way ink printed on cloth is lit: a layer wholly in a
-//! fold's shadow comes out darker than one in the light. Printed ink also reflects less than the
-//! colour chosen on screen, so at full shading the colour is taken at [`INK`] of its value, which
-//! leaves white ink room to show the weave and the lit side of a fold instead of clipping to flat
-//! white. It adds the surface's highlights back on top as a sheen, so folds also show through dark
-//! ink, which a multiply alone cannot brighten. The maps are kept apart from the blend so a live
-//! preview can reuse them while the layer moves.
+//! fold's shadow comes out darker than one in the light, though it takes only [`SHADOW`] of the
+//! shadow's depth, as ink covers the cloth instead of tinting it. Printed ink also reflects less
+//! than the colour chosen on screen, so at full shading the colour is taken at [`INK`] of its
+//! value, which leaves white ink room to show the weave and the lit side of a fold instead of
+//! clipping to flat white. It adds a little of the surface's highlights back on top as a sheen, so
+//! folds also show through dark ink, which a multiply alone cannot brighten. The maps are kept
+//! apart from the blend so a live preview can reuse them while the layer moves.
 //!
 //! Brightness follows a fold's slope rather than its height, so on glossy cloth the bend can
 //! wobble. A depth map of the surface (how near each pixel is, from a model) fixes that:
@@ -57,8 +58,13 @@ const MAX_WARP: f32 = 0.04;
 const MAX_LIGHT: f32 = 1.8;
 /// Weave contrast limits, so one dark thread or a speck of light doesn't blow out the ink.
 const DETAIL_RANGE: (f32, f32) = (0.3, 2.5);
-/// Share of the surface's highlights laid over the ink at full shading.
-const SHEEN: f32 = 0.35;
+/// Share of the surface's highlights laid over the ink at full shading: a little, so satin keeps its
+/// sheen on the ink without the cloth's shine washing through it.
+const SHEEN: f32 = 0.1;
+/// How much of a fold's shadow the ink takes at full shading. Printed ink covers the cloth, so a
+/// deep crease dims it less than the bare cloth beside it; at the cloth's full depth, light ink in
+/// a crease reads as a hole showing the cloth.
+const SHADOW: f32 = 0.6;
 /// A pixel at least this opaque counts as part of the layer when measuring under it.
 const SOLID: f32 = 0.5;
 /// The quantile of the light on the analysed surface that counts as full light: the brightest
@@ -278,6 +284,7 @@ pub fn blend(px: &mut [[f32; 4]], maps: &SurfaceMaps, settings: Settings, linear
             continue;
         }
         let light = (maps.shading[i] / lit).clamp(0.0, MAX_LIGHT);
+        let light = if light < 1.0 { 1.0 - SHADOW * (1.0 - light) } else { light };
         let gain = ink * (1.0 + shading * (light - 1.0)) * maps.detail[i].clamp(DETAIL_RANGE.0, DETAIL_RANGE.1).powf(texture);
         let sheen = SHEEN * shading * typical * (maps.shading[i] / typical - 1.0).clamp(0.0, MAX_LIGHT);
         for v in &mut p[..3] {

@@ -1,8 +1,9 @@
 //! Blend Into Surface: a flat surface only dims the layer evenly, as printed ink, and leaves it
-//! alone with shading off; shadows darken it only where they fall, also when it lies wholly in
-//! one, and light ink still shows the lit side of a fold; a sharp fold's edge stays sharp in the
-//! light, while a contrasty weave is not taken for light; folds bend it in place without shearing it, the weave shows only with texture on, and an
-//! empty layer is reported.
+//! alone with shading off; shadows darken it only where they fall, also when it lies wholly in one,
+//! yet a crease dims the ink well under the cloth and a highlight barely lifts dark ink, so the ink
+//! stays solid; light ink still shows the lit side of a fold; a sharp fold's edge stays sharp in
+//! the light, while a contrasty weave is not taken for light; folds bend it in place without
+//! shearing it, the weave shows only with texture on, and an empty layer is reported.
 
 use super::*;
 
@@ -83,7 +84,7 @@ fn a_layer_wholly_in_a_shadow_comes_out_darker_than_in_the_light() {
     let in_light = surface(|_, _| 0.4);
     let settings = Settings { warp: 0.0, texture: 0.0, ..ALL };
     let (dark, lit) = (mean_luma(&blended(&in_shadow, settings), 20..100), mean_luma(&blended(&in_light, settings), 20..100));
-    assert!(dark < lit * 0.6, "the shadow darkens a layer that lies wholly in it ({lit} vs {dark})");
+    assert!(dark < lit * 0.85, "the shadow darkens a layer that lies wholly in it ({lit} vs {dark})");
 }
 
 #[test]
@@ -96,7 +97,7 @@ fn the_ink_beside_a_sharp_fold_takes_the_light_of_its_own_side() {
     assert!(blend(&mut px, &analyse(&step, W, H, 1200, false), Settings { warp: 0.0, texture: 0.0, ..ALL }, false));
     let (far, near) = (mean_luma(&px, 15..45), mean_luma(&px, 54..58));
     assert!(near > far * 0.95, "the ink next to the edge keeps its side's light ({far} vs {near})");
-    assert!(mean_luma(&px, 62..66) < far * 0.6, "and just past it takes the shadow");
+    assert!(mean_luma(&px, 62..66) < far * 0.85, "and just past it takes the shadow");
 }
 
 #[test]
@@ -105,7 +106,7 @@ fn a_shadow_darkens_the_layer_only_where_it_falls() {
     let shadowed = surface(|x, _| if x >= 60 { 0.08 } else { 0.4 });
     let out = blended(&shadowed, Settings { warp: 0.0, ..ALL });
     let (lit, dark) = (mean_luma(&out, 15..45), mean_luma(&out, 75..105));
-    assert!(dark < lit * 0.6, "the shadowed half is darker ({lit} vs {dark})");
+    assert!(dark < lit * 0.85, "the shadowed half is darker ({lit} vs {dark})");
     let plain = mean_luma(&bar(), 15..45);
     assert!((lit - plain).abs() < plain * 0.25, "the lit half stays near its colour ({plain} vs {lit})");
 }
@@ -121,6 +122,29 @@ fn light_ink_shows_the_lit_side_of_a_fold() {
     let out = blended_layer(bar_of([1.0; 4]), &bands, Settings { warp: 0.0, texture: 0.0, ..ALL });
     let (typical, lit) = (mean_luma(&out, 50..70), mean_luma(&out, 85..105));
     assert!(lit > typical + 0.05, "white ink is brighter where the fold catches the light ({typical} vs {lit})");
+}
+
+#[test]
+fn ink_in_a_crease_dims_less_than_the_cloth_so_it_stays_solid() {
+    // Deep shadow on the right half. Light ink that darkened as much as the cloth would read as a
+    // hole showing the cloth, so the ink's step between the halves must be well under the cloth's.
+    let crease = surface(|x, _| if x >= 60 { 0.08 } else { 0.4 });
+    let out = blended_layer(bar_of([1.0; 4]), &crease, Settings { warp: 0.0, texture: 0.0, ..ALL });
+    let step = |px: &[[f32; 4]]| mean_luma(px, 15..45) / mean_luma(px, 75..105) - 1.0;
+    let (ink, cloth) = (step(&out), step(&crease));
+    assert!(ink > 0.0, "the crease still darkens the ink ({ink})");
+    assert!(ink < cloth * 0.5, "but by well under the cloth's own step ({ink} vs {cloth})");
+}
+
+#[test]
+fn the_cloth_s_shine_does_not_wash_through_dark_ink() {
+    // A bright highlight on the right half under dark ink: the ink may catch a little sheen, but
+    // brightening as much as the cloth would make it look see-through.
+    let shine = surface(|x, _| if x >= 60 { 0.6 } else { 0.3 });
+    let out = blended_layer(bar_of([0.15, 0.15, 0.15, 1.0]), &shine, Settings { warp: 0.0, texture: 0.0, ..ALL });
+    let rise = |px: &[[f32; 4]]| mean_luma(px, 75..105) - mean_luma(px, 15..45);
+    let (ink, cloth) = (rise(&out), rise(&shine));
+    assert!(ink < cloth * 0.2, "the highlight lifts the ink far less than the cloth ({ink} vs {cloth})");
 }
 
 #[test]
