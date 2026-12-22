@@ -237,9 +237,25 @@ fn a_fold_over_the_layer_hides_the_ink_just_behind_its_edge() {
     let maps = even_with_depth(|x, _| if x < 60 { 1.0 } else { 0.0 });
     let mut px = bar();
     assert!(blend(&mut px, &maps, NONE, false));
-    assert!(mean_alpha(&px, 62..66) < 0.2, "the ink tucked under the fold's edge is hidden");
+    assert!(mean_alpha(&px, 61..63) < 0.2, "the ink tucked under the fold's edge is hidden");
     assert!(mean_alpha(&px, 50..56) > 0.95, "the ink on the front fold stays");
+    assert!(mean_alpha(&px, 67..71) > 0.95, "only a thin strip behind the edge is hidden, so the letter reads as tucked, not cut");
     assert!(mean_alpha(&px, 95..105) > 0.95, "the ink far from the edge stays");
+}
+
+#[test]
+fn a_slight_step_in_depth_hides_nothing() {
+    // Nearest cloth at the top, furthest at the bottom, and across the bar only a slight step down
+    // at x = 60 (a fifth of the depth range): a ripple, not a fold lying over the cloth behind it.
+    let maps = even_with_depth(|x, y| match y {
+        0..12 => 1.0,
+        68.. => 0.0,
+        _ if x < 60 => 0.6,
+        _ => 0.4,
+    });
+    let mut px = bar();
+    assert!(blend(&mut px, &maps, NONE, false));
+    assert!(mean_alpha(&px, 60..66) > 0.95, "the ink past the slight step stays");
 }
 
 #[test]
