@@ -1331,6 +1331,7 @@ fn proxy_previews_scale_only_lengths() {
     }
     // Tree's and Picture Frame's sizes are relative, not pixels (and not shown as "px").
     assert!(!is_pixel_param_of("filter.render.tree", "size") && !is_pixel_param_of("filter.render.pictureFrame", "size"));
+    assert!(!is_pixel_param_of("filter.render.placeLamps", "height"), "a lamp's height isn't pixels");
     assert!(is_pixel_param_of("filter.stylize.extrude", "size"));
 }
 

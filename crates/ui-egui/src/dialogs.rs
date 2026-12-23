@@ -1048,6 +1048,7 @@ pub mod hdr_sources_dialog;
 pub mod history_options_ui;
 pub(crate) mod image_processor_ui;
 pub mod jpeg_options_ui;
+pub(crate) mod lamp_drag;
 pub mod layer_from_background_ui;
 pub mod layer_picker;
 pub mod layer_style;

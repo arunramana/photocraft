@@ -77,6 +77,7 @@ const TABLES: &[Table] = &[
     ("haze_cmds", crate::haze_cmds::specs),
     ("glare_cmds", crate::glare_cmds::specs),
     ("surface_blend_cmds", crate::surface_blend_cmds::specs),
+    ("lamp_cmds", crate::lamp_cmds::specs),
     ("deflare_cmds", crate::deflare_cmds::specs),
     ("vp_cmds", crate::vp_cmds::specs),
     ("channel_cmds", crate::channel_cmds::specs),

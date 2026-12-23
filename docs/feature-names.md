@@ -52,3 +52,12 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 - It describes what the filter does in plain words and sits beside Displace in Filter › Distort.
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Place Lamps
+
+**Filter › Render › Place Lamps…** (`filter.render.placeLamps`) lights a photo with up to three lamps placed in it, which cast shadows. Checked on 2026-12-23 by web search only:
+
+- "Place Lamps" was not found as another product's feature name. Other products name related features Relight (Photoshop, Microsoft Photos, Boris FX Optics) and Light Depth (Luminar Neo).
+- "Relight" stays with PhotoCraft's own filter of that name, which guesses the shape from brightness and needs no depth model. Place Lamps says what the person does: put lamps in the picture.
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.

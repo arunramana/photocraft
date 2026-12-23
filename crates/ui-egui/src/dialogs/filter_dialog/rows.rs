@@ -72,6 +72,7 @@ pub(crate) fn custom_rows(app: &mut PhotocraftApp, command: &str, params: &mut V
         RADIAL_BLUR => radial_blur(params),
         HDR_TONING => hdr_toning(params),
         photocraft_engine::surface_blend_cmds::BLEND_INTO_SURFACE => blend_into_surface(params),
+        photocraft_engine::lamp_cmds::PLACE_LAMPS => place_lamps(params),
         _ if crate::blur_pins::handles(command) => {
             if let Some((kind, bounds, start)) = crate::blur_pins::initial(app, command) {
                 let canvas = crate::blur_pins::canvas_bounds(app).unwrap_or(bounds);
@@ -718,6 +719,32 @@ fn blend_into_surface(params: &mut [Param]) {
                 "ai" => *label = Label::from(tl!("AI Depth")),
                 _ => {}
             }
+        }
+    }
+}
+
+// --- Place Lamps ---------------------------------------------------------------------------------------------
+
+/// Place Lamps' rows in plain words. The dialog places one lamp; the command's `lights` list is for scripts.
+fn place_lamps(params: &mut Vec<Param>) {
+    params.retain(|p| p.key != "lights");
+    let labels = [
+        ("x", tl!("Lamp Across")),
+        ("y", tl!("Lamp Down")),
+        ("height", tl!("Lamp Toward Camera")),
+        ("color", tl!("Lamp Color")),
+        ("intensity", tl!("Brightness")),
+        ("diffusion", tl!("Soft Shadows")),
+        ("ambient", tl!("Keep Photo's Light")),
+    ];
+    for (key, label) in labels {
+        if let Some(p) = row(params, key) {
+            p.label = Label::from(label);
+        }
+    }
+    for key in ["x", "y", "height"] {
+        if let Some(p) = row(params, key) {
+            *p = p.clone().decimals(2);
         }
     }
 }
