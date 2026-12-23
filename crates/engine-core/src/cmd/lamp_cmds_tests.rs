@@ -1,7 +1,8 @@
 //! Filter › Render › Place Lamps: a lamp lights the side of the layer it stands on, also in a layer
 //! larger than the copy its shape is measured on, one lamp reads the same given by itself or in a
 //! list, an empty or a transparent place stays so, lamps outside their ranges are refused, and so
-//! are a smart object and an app with no depth model set up, in words and changing nothing.
+//! are a smart object and an app with no depth model set up, in words and changing nothing. The AI
+//! finish keeps the light of the model's picture and nothing else, and needs a yes for each run.
 
 use std::sync::{Arc, Mutex};
 
@@ -10,7 +11,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 
-use super::{PLACE_LAMPS, lamps, light_surface, scene_of};
+use super::{ANOTHER_PICTURE, PLACE_LAMPS, SKETCH_SIDE, finish_surface, finisher, lamps, light_surface, scene_of};
 use crate::{Result, Session};
 
 /// A new document of one grey layer, transparent in its top `clear` rows.
@@ -151,4 +152,66 @@ fn the_depth_model_runs_again_only_for_another_photo_or_model() {
     scene(0.6, "a");
     scene(0.6, "b");
     assert_eq!(runs.get(), 3, "another photo, then another model");
+}
+
+/// A photo with detail everywhere, wider than the copy sent to the model.
+fn textured(w: i32, h: i32) -> Session {
+    let mut s = grey(w, h, 0);
+    let id = s.active().unwrap().active_layer.unwrap();
+    s.edit("paint", |doc, _| {
+        let tone = |x: i32, y: i32| 0.45 + 0.2 * (x as f32 * 0.021).sin() * (y as f32 * 0.034).cos() + if (x / 90 + y / 70) % 2 == 0 { 0.1 } else { 0.0 };
+        let px: Vec<f32> = (0..w * h).flat_map(|i| [tone(i % w, i / w), tone(i % w, i / w), tone(i % w, i / w), 1.0]).collect();
+        doc.layer_mut(id).unwrap().surface_mut().unwrap().write_region(Rect::new(0, 0, w, h), &px);
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
+    let s = textured(1600, 800);
+    let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
+    let lamp = lamps(&json!({"x": 0.1, "y": 0.5})).unwrap();
+    let mut asked = None;
+    let out = finish_surface(&surf, canvas, &lamp, 0.3, wall, |photo, sketch| {
+        asked = Some((photo.1, sketch.1));
+        // The photo, darker towards the right.
+        let w = photo.1.0;
+        let dim = |i: usize, c: f32| c * (1.0 - 0.6 * (i % w) as f32 / w as f32);
+        Ok((photo.0.iter().enumerate().map(|(i, p)| [dim(i, p[0]), dim(i, p[1]), dim(i, p[2]), 1.0]).collect(), photo.1))
+    })
+    .unwrap();
+    assert_eq!(asked, Some(((1280, 640), (SKETCH_SIDE as usize, 192))), "the photo is reduced, the sketch more so");
+    let ratio = |x: i32| mean(&out, Rect::new(x, 200, x + 100, 600)) / mean(&surf, Rect::new(x, 200, x + 100, 600));
+    assert!((ratio(150) - 0.92).abs() < 0.05 && (ratio(1350) - 0.475).abs() < 0.05, "{} and {}", ratio(150), ratio(1350));
+}
+
+#[test]
+fn a_different_picture_or_a_failed_model_changes_nothing() {
+    let s = textured(640, 320);
+    let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
+    let lamp = lamps(&json!({})).unwrap();
+    let run = |model: &dyn Fn(&super::Picture) -> std::result::Result<super::Picture, String>| {
+        finish_surface(&surf, canvas, &lamp, 0.3, wall, |photo, _| model(photo)).unwrap_err().to_string()
+    };
+    let stripes =
+        |(px, size): &super::Picture| ((0..px.len()).map(|i| if (i / size.0 + i % size.0) / 25 % 2 == 0 { [0.9; 4] } else { [0.1; 4] }).collect(), *size);
+    assert!(run(&|photo| Ok(stripes(photo))).contains(ANOTHER_PICTURE));
+    assert!(run(&|_| Err("the service is down".into())).contains("the service is down"));
+}
+
+#[test]
+fn a_script_cannot_send_the_photo_and_a_yes_is_used_up_whatever_happens() {
+    let _turn = super::relight_ai::tests::turn();
+    let got = super::relight_ai::tests::stand_in("gpt-image-2.6-sunburst");
+    let mut s = grey(96, 64, 0);
+    let why = s.execute(PLACE_LAMPS, json!({"finish": "ai"})).unwrap_err().to_string();
+    assert!(why.contains("your yes"), "{why}");
+    super::relight_ai::allow_once(&super::relight_ai::ask().unwrap().unwrap()).unwrap();
+    s.execute(PLACE_LAMPS, json!({"finish": "ai", "lights": [{}, {}, {}, {}]})).unwrap_err();
+    assert!(finisher().is_err(), "gone with the run it was given for");
+    let why = s.execute(PLACE_LAMPS, json!({"finish": "best"})).unwrap_err().to_string();
+    assert!(why.contains("none|ai"), "{why}");
+    assert!(got.lock().unwrap().is_empty(), "nothing went out");
 }

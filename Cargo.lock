@@ -1523,7 +1523,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-artcraft"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1537,7 +1537,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-bfl"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1550,7 +1550,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-client"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-artcraft",
  "craft-ai-bfl",
@@ -1578,7 +1578,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-comfy-env"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-features",
@@ -1601,7 +1601,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-comfyui"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "base64 0.23.1",
  "craft-ai-core",
@@ -1621,7 +1621,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-core"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "serde",
  "serde_json",
@@ -1631,7 +1631,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-declarative"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1643,7 +1643,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-engine"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-features",
@@ -1652,7 +1652,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-engine-rten"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-engine",
@@ -1666,7 +1666,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-features"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "serde",
@@ -1676,7 +1676,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-gemini"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1689,7 +1689,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-http"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "serde",
@@ -1700,7 +1700,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-media"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1715,7 +1715,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-native"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -1731,7 +1731,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-openai"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1743,7 +1743,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-sam3"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1754,7 +1754,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-seedance"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",
@@ -1765,7 +1765,7 @@ dependencies = [
 [[package]]
 name = "craft-ai-vertex"
 version = "0.1.0"
-source = "git+https://github.com/arunramana/craft-ai-integrations?rev=5ade7c8facb60494816309625f68c559c98455c5#5ade7c8facb60494816309625f68c559c98455c5"
+source = "git+https://github.com/arunramana/craft-ai-integrations?rev=c69667df876787bc0f52467e1c210d8440d85a2c#c69667df876787bc0f52467e1c210d8440d85a2c"
 dependencies = [
  "craft-ai-core",
  "craft-ai-http",

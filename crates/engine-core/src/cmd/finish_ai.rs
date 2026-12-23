@@ -21,13 +21,19 @@ const BLOCK: usize = 16;
 #[cfg(test)]
 pub(crate) static TEST_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-fn tools() -> Result<AppTools, String> {
+#[cfg(test)]
+thread_local! {
+    /// The same for the tests of one thread, before [`TEST_DIR`].
+    pub(crate) static TEST_THREAD_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn tools() -> Result<AppTools, String> {
     #[cfg(test)]
-    if let Some(dir) = TEST_DIR.get() {
+    if let Some(dir) = TEST_THREAD_DIR.with_borrow(Clone::clone).as_ref().or(TEST_DIR.get()) {
         use craft_ai_native::{secrets::EnvStore, shared::SharedStore};
         let app = craft_ai_core::AppId::new(APP).map_err(|e| e.to_string())?;
         let shared = SharedStore::new(dir.join("connections.json"));
-        let client = craft_ai_client::AiClient::new(app, shared, std::sync::Arc::new(EnvStore::with_lookup(|_| None)));
+        let client = craft_ai_client::AiClient::new(app, shared, std::sync::Arc::new(EnvStore::with_lookup(|_| Some("test-key".into()))));
         return Ok(AppTools::with_client(client));
     }
     AppTools::standard(APP)
@@ -75,7 +81,7 @@ fn pad(px: &[[f32; 4]], w: usize, h: usize, pw: usize, ph: usize) -> Vec<[f32; 4
     (0..pw * ph).map(|i| px[(i / pw).min(h - 1) * w + (i % pw).min(w - 1)]).collect()
 }
 
-fn encode(px: &[[f32; 4]], w: usize, h: usize) -> Result<Vec<u8>, String> {
+pub(super) fn encode(px: &[[f32; 4]], w: usize, h: usize) -> Result<Vec<u8>, String> {
     let fail = || "The picture could not be prepared for the AI finish model.".to_owned();
     let rgb: Vec<u8> = px.iter().flat_map(|p| [p[0], p[1], p[2]]).map(to_byte).collect();
     let mut out = Vec::new();
@@ -94,23 +100,35 @@ fn to_byte(v: f32) -> u8 {
 
 /// An 8-bit RGB or RGBA PNG of exactly `w` × `h`, as opaque RGBA `0..=1`.
 fn decode(data: &[u8], w: usize, h: usize) -> Result<Vec<[f32; 4]>, String> {
+    decode_any(data).filter(|(_, size)| *size == (w, h)).map(|(px, _)| px).ok_or_else(|| NOT_A_PICTURE.to_owned())
+}
+
+/// A picture as straight RGBA `0..=1`, sRGB-encoded, and its width and height.
+pub(crate) type Picture = (Vec<[f32; 4]>, (usize, usize));
+
+/// The largest answer read, in pixels a side: well above what a model draws.
+const MAX_SIDE: u32 = 8192;
+
+/// An RGB or RGBA PNG as an opaque picture.
+pub(super) fn decode_any(data: &[u8]) -> Option<Picture> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().map_err(|_| NOT_A_PICTURE)?;
+    let mut reader = decoder.read_info().ok()?;
     let info = reader.info();
-    if (info.width as usize, info.height as usize) != (w, h) {
-        return Err(NOT_A_PICTURE.to_owned());
+    if info.width.max(info.height) > MAX_SIDE {
+        return None;
     }
-    let mut buf = vec![0; reader.output_buffer_size().ok_or(NOT_A_PICTURE)?];
-    let frame = reader.next_frame(&mut buf).map_err(|_| NOT_A_PICTURE)?;
+    let size = (info.width as usize, info.height as usize);
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let frame = reader.next_frame(&mut buf).ok()?;
     let channels = match frame.color_type {
         png::ColorType::Rgb => 3,
         png::ColorType::Rgba => 4,
-        _ => return Err(NOT_A_PICTURE.to_owned()),
+        _ => return None,
     };
     let px: Vec<[f32; 4]> =
         buf[..frame.buffer_size()].chunks_exact(channels).map(|p| [f32::from(p[0]) / 255.0, f32::from(p[1]) / 255.0, f32::from(p[2]) / 255.0, 1.0]).collect();
-    if px.len() == w * h { Ok(px) } else { Err(NOT_A_PICTURE.to_owned()) }
+    (px.len() == size.0 * size.1).then_some((px, size))
 }
 
 #[cfg(test)]
