@@ -31,11 +31,12 @@ fn tools() -> Result<AppTools, String> {
     AppTools::standard(APP)
 }
 
-/// `Err` with the sentence to show when the AI depth can't run now (nothing chosen for Surface
-/// depth, the chosen model missing, no store). Sends nothing.
-pub(crate) fn ready() -> Result<(), String> {
+/// The model the AI depth runs, named so that another choice reads differently, or `Err` with the
+/// sentence to show when it can't run now (nothing chosen for Surface depth, the chosen model
+/// missing, no store). Sends nothing.
+pub(crate) fn ready() -> Result<String, String> {
     match tools()?.status(TOOL) {
-        RoleStatus::Ready(_) => Ok(()),
+        RoleStatus::Ready(role) => Ok(format!("{:?} {:?}", role.connection, role.model)),
         RoleStatus::Unavailable { reason } => Err(reason),
     }
 }

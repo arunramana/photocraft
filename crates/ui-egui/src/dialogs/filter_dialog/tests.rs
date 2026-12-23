@@ -2363,3 +2363,19 @@ fn trim_checkbox_drag_clears_then_checks_without_touching_the_fourth_side() {
     fast_checkbox_drag(&mut h, [left, bottom, top]);
     assert_eq!(states(h.state()), [true; 4]);
 }
+
+#[test]
+fn blend_into_surface_shows_the_strength_of_the_chosen_way_to_find_the_folds() {
+    let mut app = new_app();
+    app.run("file.new", json!({"width": 32, "height": 32})).unwrap();
+    let command = "filter.blendIntoSurface";
+    let spec = photocraft_engine::commands::find(command).unwrap();
+    let rows = params(&mut app, command, spec.params);
+    let shown = |folds: &str| {
+        let mut fields = DialogFields::new();
+        fields.set("folds", folds);
+        ["warp", "foldDepth"].map(|key| rows.iter().find(|p| p.key == key).expect("a row").visible(&fields))
+    };
+    assert_eq!(shown("light"), [true, false], "brightness pushes the layer");
+    assert_eq!(shown("ai"), [false, true], "the cloth folds it");
+}

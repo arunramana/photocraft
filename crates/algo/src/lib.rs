@@ -27,6 +27,7 @@ mod blur;
 mod blur2;
 pub mod camera_raw;
 pub mod channel_noise;
+pub mod cloth;
 pub mod color_to_alpha;
 pub mod content_aware;
 pub mod convolution;
