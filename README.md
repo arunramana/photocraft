@@ -29,3 +29,6 @@ The same five photos and credits as 2 Reduce Glare, with the wider fade around t
 
 ## 15 Reduce Lens Flare for the main repository
 The same three photos and credits as 3 Reduce Lens Flare.
+
+## 16 Lamp light and Place Lamps
+Photos from the [PD12M](https://huggingface.co/datasets/Spawning/PD12M) collection of public domain and CC0 images, resized, lit and labelled.
