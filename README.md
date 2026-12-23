@@ -23,3 +23,6 @@ The silk photo above, and [Charmeuse](https://commons.wikimedia.org/wiki/File:Ch
 
 ## 13 Blend Into Surface 3D cloth
 The silk, orange and denim photos above, Charmeuse (12 above), and, cropped or resized, with text added: [Curtain-939464](https://commons.wikimedia.org/wiki/File:Curtain-939464.jpg) by tommybuddy (CC0), [Silk Bedsheet](https://commons.wikimedia.org/wiki/File:Silk_Bedsheet.jpg) by CWikiP2000 (CC BY-SA 4.0), [Wrinkled Fabric Paper Texture](https://commons.wikimedia.org/wiki/File:FREE_Wrinkled_Fabric_Paper_Texture_Creative_Commons_(4798631357).jpg) by Pink Sherbet Photography (CC BY 2.0), and the shirt cloth cropped from [this photo](https://commons.wikimedia.org/wiki/File:HK_male_passenger_siting_on_seat_and_crosses_their_legs_and_calf_of_one_leg_n_placed_on_the_thigh_of_the_other_leg_May_2025_R12S.jpg) by MACAHWM Bewizo Hom (CC0).
+
+## 14 Reduce Glare for the main repository
+The same five photos and credits as 2 Reduce Glare, with the wider fade around the sun.
