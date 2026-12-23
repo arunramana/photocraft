@@ -50,6 +50,7 @@ pub mod hdr;
 pub mod histogram;
 mod image;
 pub mod inpaint;
+pub mod lamps;
 pub mod lcp;
 pub mod lens;
 mod lens_flare;
