@@ -26,3 +26,6 @@ The silk, orange and denim photos above, Charmeuse (12 above), and, cropped or r
 
 ## 14 Reduce Glare for the main repository
 The same five photos and credits as 2 Reduce Glare, with the wider fade around the sun.
+
+## 15 Reduce Lens Flare for the main repository
+The same three photos and credits as 3 Reduce Lens Flare.
