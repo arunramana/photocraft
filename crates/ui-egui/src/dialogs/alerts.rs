@@ -238,6 +238,12 @@ pub(crate) fn open_prompt(app: &mut PhotocraftApp, prompt: StandardPrompt) -> Re
     open_prompt_under(app, prompt, None)
 }
 
+/// [`open_prompt`] for a question about the open dialog `over`, answered before it and closed with it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_prompt_over(app: &mut PhotocraftApp, prompt: StandardPrompt, over: DialogId) -> Result<DialogId, DialogId> {
+    open_prompt_under(app, prompt, Some(over))
+}
+
 /// [`open_prompt`] with the prompt opened as a child of `parent` ([`DialogHost::open_child`]), so the
 /// host answers it before its parent and closes it with that parent.
 fn open_prompt_under(app: &mut PhotocraftApp, prompt: StandardPrompt, parent: Option<DialogId>) -> Result<DialogId, DialogId> {

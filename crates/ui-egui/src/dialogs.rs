@@ -234,6 +234,13 @@ pub(crate) mod params {
             cancel: Some(filter_dialog::cancel),
             ..ParamFamily::new(filter_dialog::offers_profile_load, filter_dialog::run)
         },
+        #[cfg(not(target_arch = "wasm32"))]
+        ParamFamily {
+            check: Some(filter_dialog::check),
+            footer: Some(super::lamp_finish_ui::footer),
+            cancel: Some(filter_dialog::cancel),
+            ..ParamFamily::new(|key| key == photocraft_engine::lamp_cmds::PLACE_LAMPS, filter_dialog::run)
+        },
         ParamFamily { check: Some(filter_dialog::check), cancel: Some(filter_dialog::cancel), ..ParamFamily::new(filter_dialog::owns, filter_dialog::run) },
     ];
 
@@ -587,6 +594,8 @@ pub(crate) const PROMPTS: &[PromptRow] = &[
     crate::analysis::no_data_points_answer,
     crate::analysis::dialogs::existing_marker_answer,
     delete_group_alert::answer,
+    #[cfg(not(target_arch = "wasm32"))]
+    lamp_finish_ui::answer,
     delete_layer_prompt::answer,
     mask_trash_prompt::answer,
     disk_change_prompt::answer,
@@ -1049,6 +1058,8 @@ pub mod history_options_ui;
 pub(crate) mod image_processor_ui;
 pub mod jpeg_options_ui;
 pub(crate) mod lamp_drag;
+#[cfg(not(target_arch = "wasm32"))]
+mod lamp_finish_ui;
 pub mod layer_from_background_ui;
 pub mod layer_picker;
 pub mod layer_style;

@@ -59,5 +59,6 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 
 - "Place Lamps" was not found as another product's feature name. Other products name related features Relight (Photoshop, Microsoft Photos, Boris FX Optics) and Light Depth (Luminar Neo).
 - "Relight" stays with PhotoCraft's own filter of that name, which guesses the shape from brightness and needs no depth model. Place Lamps says what the person does: put lamps in the picture.
+- Its **Finish with AI…** button lights the photo with the model the person chose for the shared AI finish tool. The words describe what it does and are not a feature name; "AI finish" is that tool's name in Set up AI.
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
