@@ -702,6 +702,13 @@ fn blend_into_surface(params: &mut [Param]) {
             }
         }
     }
+    // Each way of finding the folds has its own strength: how far the brightness pushes the layer, or how deep the
+    // cloth folds.
+    for (key, folds) in [("warp", "light"), ("foldDepth", "ai")] {
+        if let Some(p) = row(params, key) {
+            *p = p.clone().visible_when("folds", folds);
+        }
+    }
     let Some(folds) = row(params, "folds") else { return };
     folds.label = Label::from(tl!("Folds From"));
     if let ParamKind::Choice { options, .. } = &mut folds.kind {

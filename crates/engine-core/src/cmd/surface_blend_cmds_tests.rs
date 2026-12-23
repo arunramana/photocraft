@@ -198,3 +198,25 @@ fn an_ai_finish_with_no_model_set_up_is_refused_in_words_and_changes_nothing() {
     // Without the finish the blend still works.
     assert_eq!(s.execute(BLEND_INTO_SURFACE, json!({"finish": "none"})).unwrap()["changed"], true);
 }
+
+#[test]
+fn the_depth_model_runs_again_only_for_another_image_or_model() {
+    use super::cloth_of;
+    let last = std::sync::Mutex::new(None);
+    let runs = std::cell::Cell::new(0);
+    let image = |v: f32| vec![[v, v, v, 1.0]; 40 * 30];
+    let cloth = |px: &[[f32; 4]], fold_depth: f32, model: &str| {
+        cloth_of(&last, px, (40, 30), 40, fold_depth, model, || {
+            runs.set(runs.get() + 1);
+            Ok((0..40 * 30).map(|i| ((i % 40) as f32 * 0.3).sin()).collect())
+        })
+        .unwrap()
+    };
+    let first = cloth(&image(0.5), 0.6, "a");
+    assert_eq!(cloth(&image(0.5), 0.6, "a"), first);
+    assert_ne!(cloth(&image(0.5), 0.9, "a"), first, "deeper folds are unrolled anew");
+    assert_eq!(runs.get(), 1, "from the depth already measured");
+    cloth(&image(0.6), 0.9, "a");
+    cloth(&image(0.6), 0.9, "b");
+    assert_eq!(runs.get(), 3, "another image, then another model");
+}
