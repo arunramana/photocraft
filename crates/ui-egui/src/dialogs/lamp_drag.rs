@@ -5,8 +5,9 @@
 //! also marks the lamp). It only writes the command's `x` and `y` fields (fractions of the canvas), so the sliders,
 //! the preview and OK all read one place, and the sliders place the lamp from the keyboard.
 
-use craft::ui::dialog::StackDialog as _;
+use craft::ui::dialog::{DialogId, StackDialog as _};
 use craft::ui::patterns::form_dialogs::{FieldValue, HostedParamDialog};
+use craft::ui::runtime::env::Label;
 use photocraft_engine::lamp_cmds::PLACE_LAMPS;
 
 use crate::PhotocraftApp;
@@ -18,6 +19,15 @@ const REACH: std::ops::RangeInclusive<f64> = -0.5..=1.5;
 fn top_dialog(app: &PhotocraftApp) -> Option<&HostedParamDialog> {
     let top = app.framework.dialogs.stack().top()?;
     app.framework.dialogs.get_by_id::<HostedParamDialog>(top).filter(|d| d.key() == Some(PLACE_LAMPS))
+}
+
+/// Says in the dialog `id` that its preview can't light the photo, which would otherwise just stay as it is.
+pub(crate) fn note_no_depth_model(app: &mut PhotocraftApp, id: DialogId) {
+    let Some(dialog) = app.framework.dialogs.get_mut_by_id::<HostedParamDialog>(id) else { return };
+    dialog.set_notes(vec![
+        Label::from(tl!("The lamp can't light the photo yet: no depth model is ready.")),
+        Label::from(tl!("Choose one for Surface depth in Set up AI, then open Place Lamps again.")),
+    ]);
 }
 
 /// Whether a press on the image places the lamp: the Place Lamps dialog is the top dialog.

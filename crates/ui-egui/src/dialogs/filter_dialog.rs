@@ -1155,6 +1155,9 @@ fn open_as(app: &mut PhotocraftApp, command: &str, preview: bool) -> Result<Dial
     if command == MATCH_COLOR {
         reconcile_match_color(app);
     }
+    if command == photocraft_engine::lamp_cmds::PLACE_LAMPS && !photocraft_engine::lamp_cmds::has_depth_model() {
+        super::lamp_drag::note_no_depth_model(app, id);
+    }
     Ok(id)
 }
 

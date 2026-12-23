@@ -130,7 +130,8 @@ fn with_no_depth_model_set_up_it_is_refused_in_words_and_changes_nothing() {
     let all = Rect::new(0, 0, 96, 64);
     let before = pixels(&active_surface(&s), all);
     let e = s.execute(PLACE_LAMPS, json!({})).unwrap_err();
-    assert!(e.to_string().contains("Set up AI"), "{e}");
+    assert!(e.to_string().starts_with("Place Lamps needs a depth model") && e.to_string().contains("Set up AI"), "{e}");
+    assert!(!super::has_depth_model());
     assert_eq!(pixels(&active_surface(&s), all), before);
 }
 

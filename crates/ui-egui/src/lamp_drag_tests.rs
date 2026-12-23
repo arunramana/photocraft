@@ -3,6 +3,7 @@
 
 use craft::ui::dialog::StackDialog as _;
 use craft::ui::patterns::form_dialogs::HostedParamDialog;
+use egui_kittest::kittest::Queryable;
 use photocraft_engine::lamp_cmds::PLACE_LAMPS;
 use serde_json::json;
 
@@ -45,4 +46,19 @@ fn a_lamp_stands_at_most_half_the_canvas_outside_it() {
     crate::filter_dialog::open(&mut app, PLACE_LAMPS).unwrap();
     assert!(crate::dialogs::lamp_drag::place(&mut app, [-900.0, 900.0]));
     assert_stands_at(&app, [-200.0, 450.0], "far off the image");
+}
+
+#[test]
+fn with_no_depth_model_the_dialog_says_so() {
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 900.0)).with_max_steps(64).build_eframe(|cc| {
+        PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
+        PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), crate::Services::default())
+    });
+    h.state_mut().run("file.new", json!({"width": 400, "height": 300})).unwrap();
+    let id = crate::filter_dialog::open(h.state_mut(), PLACE_LAMPS).unwrap();
+    // Called again, so the test reads the same on a computer that has a model.
+    crate::dialogs::lamp_drag::note_no_depth_model(h.state_mut(), id);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("no depth model is ready").is_some());
+    assert!(h.query_by_label_contains("Set up AI").is_some());
 }

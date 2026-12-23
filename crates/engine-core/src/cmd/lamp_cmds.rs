@@ -193,8 +193,8 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn ai_ready() -> Result<String> {
     crate::cmd::depth_ai::ready().map_err(|reason| {
-        bad(format!(
-            "Place Lamps needs AI depth, which isn't set up ({reason}). Choose a model for Surface depth in Set up AI, or use Relight, which needs none."
+        EngineError::Other(format!(
+            "Place Lamps needs a depth model, and none is ready. Choose one for Surface depth in Set up AI, or use Relight, which needs none. ({reason})"
         ))
     })
 }
@@ -202,7 +202,12 @@ fn ai_ready() -> Result<String> {
 /// The browser build has no model to run.
 #[cfg(target_arch = "wasm32")]
 fn ai_ready() -> Result<String> {
-    Err(bad("Place Lamps needs the desktop app; Relight works here".into()))
+    Err(EngineError::Other("Place Lamps needs the desktop app; Relight works here".into()))
+}
+
+/// Whether a depth model is ready, so the dialog can say at once when none is.
+pub fn has_depth_model() -> bool {
+    ai_ready().is_ok()
 }
 
 /// The depth of the image `px` (`w` × `h`), which the model takes sRGB-encoded.
