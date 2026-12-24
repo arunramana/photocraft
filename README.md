@@ -32,3 +32,6 @@ The same three photos and credits as 3 Reduce Lens Flare.
 
 ## 16 Lamp light and 17 Place Lamps
 Photos from the [PD12M](https://huggingface.co/datasets/Spawning/PD12M) collection of public domain and CC0 images, resized, lit and labelled.
+
+## 19 Clear Haze for the main repository
+The three photos and credits of 1 Clear Haze, and [Salt Lake City smog haze skyline 01](https://commons.wikimedia.org/wiki/File:Salt_Lake_City_smog_haze_skyline_01.jpg) by Eltiempo10 (CC BY-SA 4.0) and [November 2024, smog in Tokyo](https://commons.wikimedia.org/wiki/File:November_2024,_smog_in_Tokyo.jpg) by Syced (CC0).
