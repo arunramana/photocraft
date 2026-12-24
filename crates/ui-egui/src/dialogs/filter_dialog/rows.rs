@@ -725,9 +725,10 @@ fn blend_into_surface(params: &mut [Param]) {
 
 // --- Place Lamps ---------------------------------------------------------------------------------------------
 
-/// Place Lamps' rows in plain words. The dialog places one lamp; the command's `lights` list is for scripts.
+/// Place Lamps' rows in plain words. The dialog places one lamp; the command's `lights` list is for scripts,
+/// and its `finish` is the dialog's Finish with AI… button.
 fn place_lamps(params: &mut Vec<Param>) {
-    params.retain(|p| p.key != "lights");
+    params.retain(|p| !matches!(p.key.as_str(), "lights" | "finish"));
     let labels = [
         ("x", tl!("Lamp Across")),
         ("y", tl!("Lamp Down")),

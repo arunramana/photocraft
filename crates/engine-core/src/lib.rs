@@ -145,6 +145,8 @@ pub use cmd::photo_cmds;
 pub use cmd::plugin_cmds;
 pub use cmd::preset_import_cmds;
 pub use cmd::print_cmds;
+#[cfg(not(target_arch = "wasm32"))]
+pub use cmd::relight_ai;
 pub use cmd::render_cmds;
 pub use cmd::sample_cmds;
 pub use cmd::select_extra_cmds;

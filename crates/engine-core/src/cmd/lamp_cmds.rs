@@ -6,6 +6,10 @@
 //! The last photo's shape is kept, so only the first preview waits for the model and a lamp can be
 //! dragged live. The light multiplies the layer's own pixels; nothing is drawn.
 //!
+//! `finish` asks the model the person chose for the shared Craft AI tool "AI finish" for the light
+//! instead (`ai`, desktop only; see `relight_ai`): it gets the photo and the lamps, and only the
+//! light of its answer is used ([`photocraft_algo::relit`]).
+//!
 //! One lamp is given by the plain params, as the dialog has them, or any number of them by `lights`,
 //! a list whose entries take the same names.
 
@@ -13,6 +17,8 @@ use std::hash::Hasher as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photocraft_algo::lamps::{Lamp, Scene};
+#[cfg(not(target_arch = "wasm32"))]
+use photocraft_algo::relit::Relit;
 use photocraft_algo::resample::{Resample, resize_surface_in_canvas};
 use photocraft_color::convert::srgb_to_linear;
 use photocraft_color::{ColorMode, SampleType};
@@ -21,6 +27,8 @@ use photocraft_geom::Rect;
 use photocraft_raster::{Surface, from_rgba_into};
 use serde_json::{Value, json};
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::relight_ai::{self, Picture};
 use crate::commands::CommandSpec;
 use crate::{EngineError, Result, Session, lens_cmds};
 
@@ -33,6 +41,11 @@ const MAX_LAMPS: usize = 3;
 /// The longer side of the copy the scene is measured on, at most. The model looks at the image
 /// smaller still, and the light is lined up with the full photo's edges.
 const SCENE_SIDE: u32 = 800;
+/// The longer side of the copy the AI finish lights, at most, and of the sketch it goes by.
+#[cfg(not(target_arch = "wasm32"))]
+const AI_SIDE: u32 = 1280;
+#[cfg(not(target_arch = "wasm32"))]
+const SKETCH_SIDE: u32 = 384;
 /// Rows of the layer lit at a time.
 const BAND: i32 = 256;
 
@@ -120,6 +133,49 @@ fn scene_of(
     Ok(scene)
 }
 
+/// A copy of an image, at most as large as asked.
+struct Reduced {
+    /// Straight RGBA.
+    px: Vec<[f32; 4]>,
+    size: (usize, usize),
+    linear: bool,
+}
+
+/// `surf`, a layer of an image that fills `canvas`, reduced so the image's longer side is at most `side`.
+fn reduced(surf: &Surface, canvas: Rect, side: u32) -> Reduced {
+    let (w, h) = (canvas.width(), canvas.height());
+    let zoom = (f64::from(side) / f64::from(w.max(h).max(1))).min(1.0);
+    let small = Rect::new(0, 0, (f64::from(w) * zoom).round().max(1.0) as i32, (f64::from(h) * zoom).round().max(1.0) as i32);
+    let size = (small.width() as usize, small.height() as usize);
+    let mut px = vec![[0.0f32; 4]; size.0 * size.1];
+    if zoom < 1.0 {
+        let (sx, sy) = (f64::from(small.width()) / f64::from(w), f64::from(small.height()) / f64::from(h));
+        resize_surface_in_canvas(surf, sx, sy, Resample::Bilinear, canvas).read_rgba_into(small, &mut px);
+    } else {
+        surf.read_rgba_into(small, &mut px);
+    }
+    Reduced { px, size, linear: surf.format().sample == SampleType::F32 }
+}
+
+/// `surf` with `light` applied to its pixels, band by band; it is given each band's pixels and place.
+fn relit_surface(surf: &Surface, area: Rect, light: impl Fn(&mut [[f32; 4]], Rect)) -> Surface {
+    let fmt = surf.format();
+    let mut out = surf.clone();
+    for y in (area.y0..area.y1).step_by(BAND as usize) {
+        let band = Rect::new(area.x0, y, area.x1, (y + BAND).min(area.y1));
+        let mut px = vec![[0.0f32; 4]; band.width() as usize * band.height() as usize];
+        surf.read_rgba_into(band, &mut px);
+        light(&mut px, band);
+        let mut data = vec![0.0f32; px.len() * fmt.channels()];
+        for (p, o) in px.iter().zip(data.chunks_exact_mut(fmt.channels())) {
+            from_rgba_into(&fmt, *p, o);
+        }
+        out.write_region_par(band, &data);
+    }
+    out.prune();
+    out
+}
+
 /// `surf`, a layer of an image that fills `canvas`, lit by `lamps` over `keep` of its own light.
 /// `scene` finds the scene in a reduced copy of it, given the copy's size and whether it is linear.
 fn light_surface(
@@ -133,38 +189,66 @@ fn light_surface(
     if area.is_empty() {
         return Ok(surf.clone());
     }
-    let fmt = surf.format();
-    let linear = fmt.sample == SampleType::F32;
-    let (w, h) = (canvas.width(), canvas.height());
-    let zoom = (f64::from(SCENE_SIDE) / f64::from(w.max(h).max(1))).min(1.0);
-    let small = Rect::new(0, 0, (f64::from(w) * zoom).round().max(1.0) as i32, (f64::from(h) * zoom).round().max(1.0) as i32);
-    let size = (small.width() as usize, small.height() as usize);
-    let mut seen = vec![[0.0f32; 4]; size.0 * size.1];
-    if zoom < 1.0 {
-        let (sx, sy) = (f64::from(small.width()) / f64::from(w), f64::from(small.height()) / f64::from(h));
-        resize_surface_in_canvas(surf, sx, sy, Resample::Bilinear, canvas).read_rgba_into(small, &mut seen);
-    } else {
-        surf.read_rgba_into(small, &mut seen);
-    }
-    let light = scene(&seen, size, linear)?.light(lamps, keep);
+    let seen = reduced(surf, canvas, SCENE_SIDE);
+    let light = scene(&seen.px, seen.size, seen.linear)?.light(lamps, keep);
+    Ok(relit_surface(surf, area, |px, band| light.apply(px, band, (canvas.width(), canvas.height()), seen.linear)))
+}
 
-    let mut out = surf.clone();
-    for y in (area.y0..area.y1).step_by(BAND as usize) {
-        let band = Rect::new(area.x0, y, area.x1, (y + BAND).min(area.y1));
-        let mut px = vec![[0.0f32; 4]; band.width() as usize * band.height() as usize];
-        surf.read_rgba_into(band, &mut px);
-        light.apply(&mut px, band, (w, h), linear);
-        let mut data = vec![0.0f32; px.len() * fmt.channels()];
-        for (p, o) in px.iter().zip(data.chunks_exact_mut(fmt.channels())) {
-            from_rgba_into(&fmt, *p, o);
-        }
-        out.write_region_par(band, &data);
+/// `px` (`w` × `h`) at `to`.
+#[cfg(not(target_arch = "wasm32"))]
+fn resized(px: &[[f32; 4]], (w, h): (usize, usize), to: (usize, usize)) -> Vec<[f32; 4]> {
+    let whole = |(w, h): (usize, usize)| Rect::new(0, 0, w as i32, h as i32);
+    let mut surf = Surface::new(photocraft_color::PixelFormat::new(ColorMode::Rgb, SampleType::F32, true));
+    surf.write_region_par(whole((w, h)), px.as_flattened());
+    let mut out = vec![[0.0f32; 4]; to.0 * to.1];
+    let (sx, sy) = (to.0 as f64 / w as f64, to.1 as f64 / h as f64);
+    resize_surface_in_canvas(&surf, sx, sy, Resample::Bicubic, whole((w, h))).read_rgba_into(whole(to), &mut out);
+    out
+}
+
+/// [`light_surface`] with the light of a model's picture. `scene` lights the sketch the model goes by,
+/// and `model` answers the photo and the sketch, both sRGB-encoded, with its picture of any size.
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_surface(
+    surf: &Surface,
+    canvas: Rect,
+    lamps: &[Lamp],
+    keep: f32,
+    scene: impl FnOnce(&[[f32; 4]], (usize, usize), bool) -> Result<Arc<Scene>>,
+    model: impl FnOnce(&Picture, &Picture) -> std::result::Result<Picture, String>,
+) -> Result<Surface> {
+    let area = surf.content_bounds();
+    if area.is_empty() {
+        return Ok(surf.clone());
     }
-    out.prune();
-    Ok(out)
+    let lit = light_surface(surf, canvas, lamps, keep, scene)?;
+    let picture = |surf: &Surface, side: u32| {
+        let seen = reduced(surf, canvas, side);
+        (if seen.linear { encoded(&seen.px) } else { seen.px }, seen.size)
+    };
+    let photo = picture(surf, AI_SIDE);
+    let (answer, size) = model(&photo, &picture(&lit, SKETCH_SIDE)).map_err(EngineError::Other)?;
+    let answer = resized(&answer, size, photo.1);
+    let light = Relit::from_picture(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?;
+    let linear = surf.format().sample == SampleType::F32;
+    Ok(relit_surface(surf, area, |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const ANOTHER_PICTURE: &str = "The model drew a different picture instead of lighting this one, so your photo was left as it is.";
+
+/// Linear pixels as sRGB-encoded ones, as the models take them.
+#[cfg(not(target_arch = "wasm32"))]
+fn encoded(px: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    let encode = photocraft_color::convert::linear_to_srgb;
+    px.iter().map(|p| [encode(p[0]), encode(p[1]), encode(p[2]), p[3]]).collect()
 }
 
 fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
+    // The schema refuses any other word than none and ai.
+    let finish = p.get("finish").and_then(Value::as_str) == Some("ai");
+    // First, so that a yes given for this run is gone even when something else stops it.
+    let finisher = finish.then(finisher).transpose()?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id = crate::commands::layer_param(s, p)?;
     if d.doc.layer(id).is_some_and(|l| matches!(l.content, LayerContent::Smart(_))) {
@@ -183,10 +267,56 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
         false,
         // On the worker: the first time, the model takes a second or two.
         move |surf, canvas| {
-            light_surface(surf, canvas, &lamps, keep, |px, (w, h), linear| scene_of(&LAST_SCENE, px, (w, h), linear, &model, || ai_depth(px, w, h, linear)))
+            let scene = |px: &[[f32; 4]], (w, h), linear| scene_of(&LAST_SCENE, px, (w, h), linear, &model, || ai_depth(px, w, h, linear));
+            match finisher {
+                None => light_surface(surf, canvas, &lamps, keep, scene),
+                Some(finisher) => finisher.light(surf, canvas, &lamps, keep, scene),
+            }
         },
-        move |id, ms| json!({ "layer": id.0, "lamps": count, "ms": ms }),
+        move |id, ms| json!({ "layer": id.0, "lamps": count, "finish": if finish { "ai" } else { "none" }, "ms": ms }),
     )
+}
+
+/// The AI finish, ready to run: it holds the person's yes to this one send.
+#[cfg(not(target_arch = "wasm32"))]
+struct Finisher(craft_ai_core::ConsentLedger);
+
+/// `Err` saying why the AI finish can't run, before anything starts.
+#[cfg(not(target_arch = "wasm32"))]
+fn finisher() -> Result<Finisher> {
+    let allowed = relight_ai::take_allowed();
+    relight_ai::ready(&allowed).map_err(bad)?;
+    Ok(Finisher(allowed))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Finisher {
+    fn light(
+        self,
+        surf: &Surface,
+        canvas: Rect,
+        lamps: &[Lamp],
+        keep: f32,
+        scene: impl FnOnce(&[[f32; 4]], (usize, usize), bool) -> Result<Arc<Scene>>,
+    ) -> Result<Surface> {
+        finish_surface(surf, canvas, lamps, keep, scene, |photo, sketch| relight_ai::relight(photo, sketch, lamps, &self.0))
+    }
+}
+
+/// The browser build has no model to ask.
+#[cfg(target_arch = "wasm32")]
+enum Finisher {}
+
+#[cfg(target_arch = "wasm32")]
+fn finisher() -> Result<Finisher> {
+    Err(bad("the AI finish needs the desktop app".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Finisher {
+    fn light(self, _: &Surface, _: Rect, _: &[Lamp], _: f32, _: impl FnOnce(&[[f32; 4]], (usize, usize), bool) -> Result<Arc<Scene>>) -> Result<Surface> {
+        match self {}
+    }
 }
 
 /// The model that measures the depth, or `Err` saying why it can't, before anything starts.
@@ -213,8 +343,7 @@ pub fn has_depth_model() -> bool {
 /// The depth of the image `px` (`w` × `h`), which the model takes sRGB-encoded.
 #[cfg(not(target_arch = "wasm32"))]
 fn ai_depth(px: &[[f32; 4]], w: usize, h: usize, linear: bool) -> Result<Vec<f32>> {
-    let encoded =
-        linear.then(|| px.iter().map(|p| [0, 1, 2, 3].map(|c| if c < 3 { photocraft_color::convert::linear_to_srgb(p[c]) } else { p[c] })).collect::<Vec<_>>());
+    let encoded = linear.then(|| encoded(px));
     crate::cmd::depth_ai::depth(encoded.as_deref().unwrap_or(px), w, h).map_err(EngineError::Other)
 }
 
@@ -244,7 +373,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Place Lamps…",
         menu: &["Filter", "Render"],
         shortcut: None,
-        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":0.01..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"layer":id?,"lights":json} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up)"##,
+        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":0.01..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"layer":id?,"lights":json,"finish":"none|ai"="none"} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused)"##,
         enabled,
         run: place_lamps,
         journal: true,
