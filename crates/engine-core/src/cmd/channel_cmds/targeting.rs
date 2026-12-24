@@ -171,6 +171,7 @@ fn refuses_masks(id: &str) -> bool {
             | crate::glare_cmds::REDUCE_GLARE
             | crate::deflare_cmds::REDUCE_LENS_FLARE
             | crate::surface_blend_cmds::BLEND_INTO_SURFACE
+            | crate::lamp_cmds::PLACE_LAMPS
     )
 }
 

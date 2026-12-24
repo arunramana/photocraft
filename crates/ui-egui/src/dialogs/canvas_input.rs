@@ -56,6 +56,8 @@ pub(crate) enum DialogPick {
     Locator,
     /// A drag on the image moves the layer Blend Into Surface blends (`surface_blend_drag`).
     SurfaceMove,
+    /// A press or a drag on the image places the lamp of Place Lamps (`lamp_drag`).
+    Lamp,
 }
 
 /// The pipette's tip, at the bottom left of its 24-unit icon box.
@@ -107,6 +109,9 @@ pub(crate) fn armed(app: &PhotocraftApp) -> Option<DialogPick> {
     }
     if super::surface_blend_drag::armed(app) {
         return Some(DialogPick::SurfaceMove);
+    }
+    if super::lamp_drag::armed(app) {
+        return Some(DialogPick::Lamp);
     }
     super::filter_preview_ui::locator(app).is_some().then_some(DialogPick::Locator)
 }
@@ -457,7 +462,7 @@ pub(crate) fn cursor(app: &PhotocraftApp, pick: DialogPick) -> Cursor {
             pipette(badge)
         }
         DialogPick::CurvesPoint => pipette(None),
-        DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::PatternPhase | DialogPick::SurfaceMove => {
+        DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::PatternPhase | DialogPick::SurfaceMove | DialogPick::Lamp => {
             Cursor::System(CursorIcon::Move)
         }
         DialogPick::Locator => Cursor::Painted(PaintedCursor::Locator),

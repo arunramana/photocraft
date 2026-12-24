@@ -100,8 +100,8 @@ fn range_unit(command: &str, p: Param) -> Param {
 
 /// [`is_pixel_param`] for `key` of `command`. Some commands use those names for relative values:
 /// Tree's and Picture Frame's `size` (a fraction of the canvas, an ornament scale) and Lens
-/// Correction's perspective `horizontal` / `vertical` (-100..100), and Lighting Effects' light
-/// `radius` (a fraction of the canvas). Scaled by the proxy factor,
+/// Correction's perspective `horizontal` / `vertical` (-100..100), Lighting Effects' light
+/// `radius` (a fraction of the canvas), and how near a lamp of Place Lamps is (`height`). Scaled by the proxy factor,
 /// their preview drew a quarter-size tree and a quarter of the perspective (#2063).
 fn is_pixel_param_of(command: &str, key: &str) -> bool {
     is_pixel_param(key)
@@ -110,6 +110,7 @@ fn is_pixel_param_of(command: &str, key: &str) -> bool {
             ("filter.render.tree" | "filter.render.pictureFrame", "size")
                 | ("filter.lensCorrection", "horizontal" | "vertical")
                 | ("filter.render.lightingEffects", "radius")
+                | (photocraft_engine::lamp_cmds::PLACE_LAMPS, "height")
         )
 }
 
@@ -1153,6 +1154,9 @@ fn open_as(app: &mut PhotocraftApp, command: &str, preview: bool) -> Result<Dial
     };
     if command == MATCH_COLOR {
         reconcile_match_color(app);
+    }
+    if command == photocraft_engine::lamp_cmds::PLACE_LAMPS && !photocraft_engine::lamp_cmds::has_depth_model() {
+        super::lamp_drag::note_no_depth_model(app, id);
     }
     Ok(id)
 }

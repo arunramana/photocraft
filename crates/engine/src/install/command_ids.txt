@@ -724,6 +724,7 @@ filter.clearHaze
 filter.reduceGlare
 filter.reduceLensFlare
 filter.blendIntoSurface
+filter.render.placeLamps
 select.saveSelection
 select.loadSelection
 select.editInQuickMaskMode

@@ -1,21 +1,23 @@
 //! The dialog family: the canvas tool that runs while a hosted dialog arms a pick on the canvas (an eyedropper,
 //! a Curves point, a shadow or gradient drag, the filter locator, the Pattern Fill phase drag, the Blend Into Surface
-//! move).
+//! move, the lamp of Place Lamps).
 //!
 //! Which pick applies, and what each does, is `dialogs::canvas_input`'s; this file only maps the host's pointer
 //! calls onto those functions in document units.
 
 use craft::behavior::PointerButton;
 use craft::behavior::cursor::{Cursor, PaintedCursor};
+use craft::behavior::kurbo::Point;
 use craft::behavior::value::CancelReason;
 use craft::keymap::Mods;
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolContext, ToolPath, ToolPointer};
-use craft::ui::primitives::Draw;
+use craft::ui::primitives::{Draw, PaintShape, StrokeColor, StrokeWidth};
+use craft::ui::style::DataColor;
 
 use super::{FamilyTool, ToolScope};
 use crate::canvas::document_display::CanvasHost;
 use crate::dialogs::canvas_input::{self, DialogPick};
-use crate::dialogs::surface_blend_drag;
+use crate::dialogs::{lamp_drag, surface_blend_drag};
 use crate::pattern_fill_ui::{self, PhaseDrag};
 use crate::state::Tool;
 
@@ -70,6 +72,9 @@ fn samples(pick: DialogPick) -> bool {
     matches!(pick, DialogPick::TonePicker(_) | DialogPick::WhiteBalance | DialogPick::Color | DialogPick::ParamDropper | DialogPick::ColorRange)
 }
 
+/// The radius of the disc that marks a lamp, in points.
+const LAMP_RADIUS: f32 = 7.0;
+
 struct DialogTool<'a> {
     scope: &'a ToolScope<'a>,
     state: &'a mut DialogTools,
@@ -120,6 +125,7 @@ impl CanvasTool for DialogTool<'_> {
                     state.moved_from = surface_blend_drag::press(app);
                     (state.moved_from.is_some(), false)
                 }
+                DialogPick::Lamp => (lamp_drag::place(app, at), false),
             }
         });
         if !took {
@@ -168,6 +174,9 @@ impl CanvasTool for DialogTool<'_> {
                     state.moved_from = None;
                 }
             }
+            DialogPick::Lamp => {
+                lamp_drag::place(app, at);
+            }
             DialogPick::PatternPhase => {
                 // `false`: a pick change, an unlink or an outside phase change ended the gesture.
                 if let Some(mut drag) = state.phase.take()
@@ -199,6 +208,9 @@ impl CanvasTool for DialogTool<'_> {
             if let (DialogPick::SurfaceMove, Some(from), Some(start)) = (pick, state.moved_from.take(), press) {
                 surface_blend_drag::drag(app, from, [at[0] - start[0], at[1] - start[1]]);
             }
+            if pick == DialogPick::Lamp && press.is_some() {
+                lamp_drag::place(app, at);
+            }
             canvas_input::release(app, pick);
         });
         self.state.press = None;
@@ -214,17 +226,33 @@ impl CanvasTool for DialogTool<'_> {
     }
 
     /// The drags that move content (the pattern's phase, a shadow's or Satin's offset, a gradient's offset, the layer
-    /// Blend Into Surface moves) follow every move from
+    /// Blend Into Surface moves, a lamp) follow every move from
     /// the press, so a move of a pixel or two moves it, as production's dialog drags; none of them reads a click.
     fn takes_every_move(&self) -> bool {
         self.state.press.is_some()
             && matches!(
                 self.pick,
-                DialogPick::PatternPhase | DialogPick::ShadowDrag | DialogPick::SatinDrag | DialogPick::GradientDrag | DialogPick::SurfaceMove
+                DialogPick::PatternPhase
+                    | DialogPick::ShadowDrag
+                    | DialogPick::SatinDrag
+                    | DialogPick::GradientDrag
+                    | DialogPick::SurfaceMove
+                    | DialogPick::Lamp
             )
     }
 
-    fn paint(&self, _draw: &Draw<'_>, _cx: &ToolContext<'_>) {}
+    /// The lamp of Place Lamps, a disc of its colour where it stands: nothing in the image shows a lamp itself.
+    fn paint(&self, draw: &Draw<'_>, cx: &ToolContext<'_>) {
+        if self.pick != DialogPick::Lamp {
+            return;
+        }
+        let Some((at, color)) = self.scope.with_app(|app| lamp_drag::lamp(app)) else { return };
+        let (Some(space), Some(style)) = (cx.space(), cx.style()) else { return };
+        let disc = PaintShape::Circle(space.view.to_screen(Point::new(at[0], at[1])), LAMP_RADIUS);
+        let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        draw.data_fill(&disc, DataColor::new(egui::Color32::from_rgb(r, g, b)));
+        draw.stroke(&disc, StrokeWidth::Medium, StrokeColor::Theme(style.color(style.tokens.color.overlay.line)));
+    }
 
     fn cursor(&self, cx: &ToolContext<'_>) -> Cursor {
         if cx.precise() && samples(self.pick) {
