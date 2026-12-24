@@ -77,6 +77,7 @@ pub mod quantize;
 pub mod rank;
 pub mod redeye;
 mod relight;
+pub mod relit;
 pub mod remove;
 mod render;
 pub mod render2;
