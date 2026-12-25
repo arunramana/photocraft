@@ -3,7 +3,7 @@
 //! list, an empty or a transparent place stays so, lamps outside their ranges are refused, and so
 //! are a smart object and an app with no depth model set up, in words and changing nothing. The AI
 //! finish keeps the light of the model's picture and nothing else, and needs a yes for each run. The
-//! lamp itself is seen only when asked for, and never in what the model gets.
+//! lamp itself and mist are seen only when asked for, and never in what the model gets.
 
 use std::sync::{Arc, Mutex};
 
@@ -214,11 +214,22 @@ fn the_lamp_itself_is_seen_only_when_asked_for() {
 }
 
 #[test]
+fn mist_lights_the_air_around_the_lamp_only_when_asked_for() {
+    let s = grey(400, 300, 0);
+    let beside = Rect::new(290, 145, 300, 155);
+    let at = |mist: f32| mean(&lit(&s, &json!({"x": 0.5, "y": 0.5, "height": 0.1, "intensity": 20, "mist": mist})), beside);
+    let none = mean(&lit(&s, &json!({"x": 0.5, "y": 0.5, "height": 0.1, "intensity": 20})), beside);
+    assert_eq!(at(0.0), none);
+    assert!(at(50.0) > none + 0.02 && at(100.0) > at(50.0) + 0.02, "{none}, {} and {}", at(50.0), at(100.0));
+    assert!(Lighting::read(&json!({"mist": 101})).is_err());
+}
+
+#[test]
 fn the_model_gets_no_lamp_to_copy_and_the_result_shows_it() {
     let s = textured(640, 320);
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
     let finished = |show: bool| {
-        let lamp = Lighting::read(&json!({"x": 0.5, "y": 0.5, "height": 0.4, "showLamp": show})).unwrap();
+        let lamp = Lighting::read(&json!({"x": 0.5, "y": 0.5, "height": 0.4, "showLamp": show, "mist": if show { 50 } else { 0 }})).unwrap();
         let mut sketch = Vec::new();
         let out = finish_surface(&surf, canvas, &lamp, false, wall, |photo, drawn| {
             sketch.clone_from(&drawn.0);
