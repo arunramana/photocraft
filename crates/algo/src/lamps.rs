@@ -25,6 +25,10 @@ const FOCAL: f32 = 1.1;
 /// Radius of the smoothing that lines the depth, and later the light, up with the photo's edges, as
 /// a fraction of the longer side.
 const ALIGN: f32 = 0.004;
+/// Radius of the slope a depth map has at the outline of a thing, as a fraction of the longer side, and
+/// the change of distance there, as a share of the distance, that makes it an outline.
+const OUTLINE_SLOPE: f32 = 0.006;
+const STEP: f32 = 0.15;
 /// Radius over which the light already in the photo is guessed, as a fraction of the longer side.
 const OLD_LIGHT: f32 = 0.02;
 /// The share of the photo's broad light and dark taken to be light rather than paint.
@@ -43,6 +47,9 @@ const BESIDE: f32 = 0.3;
 const BESIDE_SPREAD: f32 = 2.5;
 /// How thick things are taken to be: a ray that passes farther than this behind one isn't blocked.
 const THICK: f32 = 0.7;
+/// The most of the way from a thing's surface to the lamp that the thing fills: a lamp stands in the open,
+/// not inside what it is behind.
+const OPEN: f32 = 0.8;
 /// The order the 4 × 4 neighbouring pixels sample their rays in, so banding turns into fine noise,
 /// which a small blur removes.
 const DITHER: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
@@ -71,6 +78,8 @@ pub struct Scene {
     h: usize,
     /// Each pixel's place: right, down and away from the camera.
     place: Vec<[f32; 3]>,
+    /// How far away what blocks light is, which ends at a thing's outline instead of sloping there.
+    solid: Vec<f32>,
     /// The direction each surface faces.
     facing: Vec<[f32; 3]>,
     /// The brightness of the photo's own light on each surface.
@@ -157,6 +166,36 @@ fn facing(place: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
     (0..w * h).map(|i| unit([soft[0][i], soft[1][i], soft[2][i]])).collect()
 }
 
+/// The distance of each surface, with the slope a depth map has at the outline of a thing turned into
+/// a step: each pixel on one takes the nearest or the farthest distance around it. On a slope, light
+/// would be blocked by ragged bits of something that isn't there.
+fn solid(place: &[[f32; 3]], w: usize, h: usize) -> Vec<f32> {
+    let r = radius(OUTLINE_SLOPE, w, h);
+    let extreme = |pick: fn(f32, f32) -> f32| {
+        let mut across = vec![0.0f32; w * h];
+        par_rows(&mut across, w, 1, |y, row| {
+            let line = &place[y * w..(y + 1) * w];
+            for (x, v) in row.iter_mut().enumerate() {
+                *v = line[x.saturating_sub(r)..(x + r + 1).min(w)].iter().map(|p| p[2]).fold(line[x][2], pick);
+            }
+        });
+        let mut out = vec![0.0f32; w * h];
+        par_rows(&mut out, w, 1, |y, row| {
+            for (x, v) in row.iter_mut().enumerate() {
+                *v = (y.saturating_sub(r)..(y + r + 1).min(h)).map(|y| across[y * w + x]).fold(across[y * w + x], pick);
+            }
+        });
+        out
+    };
+    let (near, far) = (extreme(f32::min), extreme(f32::max));
+    let snap = |i: usize| match place[i][2] {
+        z if far[i] - near[i] < STEP * z => z,
+        z if z - near[i] < far[i] - z => near[i],
+        _ => far[i],
+    };
+    (0..w * h).map(snap).collect()
+}
+
 impl Scene {
     /// The scene in the straight RGBA image `px` (`w` × `h`, sRGB-encoded unless `linear`), from
     /// `depth`: one value per pixel, 1 the nearest and 0 the farthest. `None` when the sizes don't
@@ -186,7 +225,7 @@ impl Scene {
         let broad = guided_filter_gray(&log, &log, w, h, radius(OLD_LIGHT, w, h), 0.15);
         let middle = quantile(&mut broad.clone(), 0.5);
         let old = broad.iter().map(|s| (middle + OLD_SHARE * (s - middle)).exp()).collect();
-        Some(Scene { w, h, facing: facing(&place, w, h), place, old, guide })
+        Some(Scene { w, h, facing: facing(&place, w, h), solid: solid(&place, w, h), place, old, guide })
     }
 
     /// Where `lamp` stands in the scene.
@@ -228,9 +267,13 @@ impl Scene {
                 if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
                     return false;
                 }
-                let behind = p[2] - self.place[y as usize * w + x as usize][2];
+                let i = y as usize * w + x as usize;
+                let behind = p[2] - self.solid[i];
                 if behind > 0.006 + 0.02 * t && behind < THICK {
-                    return true;
+                    let to_lamp = sub(at, self.place[i].map(|c| c * self.solid[i] / self.place[i][2]));
+                    if behind < OPEN * dot(to_lamp, to_lamp).sqrt() {
+                        return true;
+                    }
                 }
             }
             false
@@ -279,18 +322,22 @@ impl Scene {
 
     /// The straight-line fit of each colour of `gain` against the photo's brightness, as [`Light::fit`].
     fn line_up(&self, gain: &[[f32; 3]]) -> Vec<f32> {
+        // All three colours are held back together, so a coloured lamp stays coloured on dark things.
+        let held = |g: &[f32; 3]| MAX_GAIN / g[0].max(g[1]).max(g[2]).max(MAX_GAIN);
+        let planes = par_map(3, |c| self.fit(&gain.iter().map(|g| g[c] * held(g)).collect::<Vec<_>>()));
+        (0..self.w * self.h).flat_map(|i| planes.iter().flat_map(move |[slope, base]| [slope[i], base[i]])).collect()
+    }
+
+    /// `slope` and `base` of `v` as `slope × brightness + base` around each pixel.
+    fn fit(&self, v: &[f32]) -> [Vec<f32>; 2] {
         let (w, h, r) = (self.w, self.h, radius(ALIGN, self.w, self.h));
         let mean = |v: &[f32]| box_mean(v, w, h, r);
         let g = &self.guide;
         let (mg, mgg) = (mean(g), mean(&g.iter().map(|g| g * g).collect::<Vec<_>>()));
-        let planes = par_map(3, |c| {
-            let v: Vec<f32> = gain.iter().map(|g| g[c].min(MAX_GAIN)).collect();
-            let (mv, mgv) = (mean(&v), mean(&v.iter().zip(g).map(|(v, g)| v * g).collect::<Vec<_>>()));
-            let slope: Vec<f32> = (0..w * h).map(|i| (mgv[i] - mg[i] * mv[i]) / (mgg[i] - mg[i] * mg[i] + 2e-3)).collect();
-            let base: Vec<f32> = (0..w * h).map(|i| mv[i] - slope[i] * mg[i]).collect();
-            [mean(&slope), mean(&base)]
-        });
-        (0..w * h).flat_map(|i| planes.iter().flat_map(move |[slope, base]| [slope[i], base[i]])).collect()
+        let (mv, mgv) = (mean(v), mean(&v.iter().zip(g).map(|(v, g)| v * g).collect::<Vec<_>>()));
+        let slope: Vec<f32> = (0..w * h).map(|i| (mgv[i] - mg[i] * mv[i]) / (mgg[i] - mg[i] * mg[i] + 2e-3)).collect();
+        let base: Vec<f32> = (0..w * h).map(|i| mv[i] - slope[i] * mg[i]).collect();
+        [mean(&slope), mean(&base)]
     }
 }
 
