@@ -188,7 +188,7 @@ fn textured(w: i32, h: i32) -> Session {
 fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
     let s = textured(1600, 800);
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
-    let lamp = Lighting::read(&json!({"x": 0.1, "y": 0.5})).unwrap();
+    let lamp = Lighting::read(&json!({"x": 0.1, "y": 0.5, "ambient": 0})).unwrap();
     let mut asked = None;
     let out = finish_surface(&surf, canvas, &lamp, false, wall, |photo, sketch| {
         asked = Some((photo.1, sketch.1));
@@ -201,6 +201,19 @@ fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
     assert_eq!(asked, Some(((1280, 640), (SKETCH_SIDE as usize, 192))), "the photo is reduced, the sketch more so");
     let ratio = |x: i32| mean(&out, Rect::new(x, 200, x + 100, 600)) / mean(&surf, Rect::new(x, 200, x + 100, 600));
     assert!((ratio(150) - 0.92).abs() < 0.05 && (ratio(1350) - 0.475).abs() < 0.05, "{} and {}", ratio(150), ratio(1350));
+}
+
+#[test]
+fn the_ai_finish_keeps_as_much_of_the_photos_own_light_as_asked() {
+    let s = textured(640, 320);
+    let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
+    let at = |ambient: f32| {
+        let lamp = Lighting::read(&json!({"ambient": ambient})).unwrap();
+        let dark = |photo: &super::Picture| photo.0.iter().map(|p| [0.5 * p[0], 0.5 * p[1], 0.5 * p[2], 1.0]).collect();
+        mean(&finish_surface(&surf, canvas, &lamp, false, wall, |photo, _| Ok((dark(photo), photo.1))).unwrap(), canvas)
+    };
+    let (none, some, all) = (at(0.0), at(30.0), at(100.0));
+    assert!(some > none + 0.03 && all > some + 0.03, "{none}, {some} and {all}");
 }
 
 #[test]
@@ -254,7 +267,7 @@ fn reflections_the_model_left_out_go_only_when_asked_for() {
     })
     .unwrap();
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
-    let lamp = Lighting::read(&json!({})).unwrap();
+    let lamp = Lighting::read(&json!({"ambient": 0})).unwrap();
     let lit = |without_dots| {
         let picture = pixels(&clean, canvas);
         let out = finish_surface(&surf, canvas, &lamp, without_dots, wall, |_, _| Ok((picture, (640, 320)))).unwrap();

@@ -389,7 +389,7 @@ impl Light {
 }
 
 /// `v` eased towards white above the shoulder, or above `was` when the photo was already brighter.
-fn roll_off(v: f32, was: f32) -> f32 {
+pub(crate) fn roll_off(v: f32, was: f32) -> f32 {
     let knee = was.max(SHOULDER);
     if v <= knee || knee >= 1.0 {
         return v.min(knee.max(1.0));

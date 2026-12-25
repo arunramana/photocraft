@@ -17,6 +17,9 @@
 //!
 //! [`Relit::without_dots`] also takes away small bright reflections of the old lamps that the model
 //! left out ([`dots`]). Only there does a little of the model's picture show.
+//!
+//! [`Relit::keeping`] adds some of the photo's own light, as light adds up in a room, so lamps that were
+//! lit in the photo stay lit when the model switched them off.
 
 mod dots;
 
@@ -24,6 +27,7 @@ use photocraft_geom::Rect;
 
 use self::dots::{Dots, blend};
 use crate::direct::{Plane, Pose, register};
+use crate::lamps::roll_off;
 use crate::matting::{box_mean, gaussian_blur};
 use crate::panorama::Motion;
 use crate::photo_util::{bilinear, linear_to_srgb, par_map, par_rows, srgb_to_linear};
@@ -67,6 +71,8 @@ pub struct Relit {
     looks: Vec<[f32; 3]>,
     /// The old lamps' reflections to take away.
     dots: Option<Dots>,
+    /// How much of the photo's own light is added, 0 to 1.
+    keep: f32,
 }
 
 /// `v` as linear light, 0 where it isn't a number.
@@ -279,7 +285,13 @@ impl Relit {
                 }
             }
         });
-        Some(Relit { w, h, gain, looks, dots })
+        Some(Relit { w, h, gain, looks, dots, keep: 0.0 })
+    }
+
+    /// The same light over `keep` (0 to 1) of the photo's own light.
+    #[must_use]
+    pub fn keeping(self, keep: f32) -> Relit {
+        Relit { keep, ..self }
     }
 
     /// Relights the straight RGBA pixels `px`, which cover `area` of the photo of `photo` pixels
@@ -325,6 +337,7 @@ impl Relit {
                 }
                 for (c, was) in was.into_iter().enumerate() {
                     let lit = ((was + FLOOR) * (gain[c] / total).exp() - FLOOR).clamp(0.0, was.max(1.0));
+                    let lit = roll_off(lit + self.keep * was, lit);
                     p[c] = if linear { lit } else { linear_to_srgb(lit) };
                 }
             }
