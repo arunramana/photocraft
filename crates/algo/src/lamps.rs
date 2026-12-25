@@ -49,6 +49,9 @@ const RAYS: usize = 4;
 /// The height of a lamp level with the nearest thing, and how quickly height moves a lamp nearer.
 const BESIDE: f32 = 0.3;
 const BESIDE_SPREAD: f32 = 2.5;
+/// How far away a lamp put on a surface stands, as a share of the surface's distance: in front of it, so that it
+/// lights the surface and doesn't touch it.
+const BEFORE: f32 = 0.85;
 /// How thick things are taken to be: a ray that passes farther than this behind one isn't blocked.
 const THICK: f32 = 0.7;
 /// The most of the way from a thing's surface to the lamp that the thing fills: a lamp stands in the open,
@@ -239,6 +242,15 @@ impl Scene {
         // Even steps of height are even steps of distance to the eye, and none passes the camera.
         let z = (BESIDE_SPREAD * (BESIDE - lamp.height)).exp2().max(0.3);
         [(lamp.x - 0.5) * w * z / focal, (lamp.y - 0.5) * h * z / focal, z]
+    }
+
+    /// The [`Lamp::height`] that stands a lamp just in front of what is seen at (`x`, `y`), fractions of the photo's
+    /// width and height. Outside the photo, what is seen at its nearest edge.
+    #[must_use]
+    pub fn height_at(&self, x: f32, y: f32) -> f32 {
+        let pixel = |part: f32, size: usize| ((part * size as f32).max(0.0) as usize).min(size - 1);
+        let z = BEFORE * self.place[pixel(y, self.h) * self.w + pixel(x, self.w)][2];
+        BESIDE - z.log2() / BESIDE_SPREAD
     }
 
     /// How brightly a lamp of size `size` at `at` lights each surface, before anything casts a shadow.

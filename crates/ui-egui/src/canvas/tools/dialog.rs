@@ -74,12 +74,22 @@ fn samples(pick: DialogPick) -> bool {
 
 /// The radius of the disc that marks a lamp, in points.
 const LAMP_RADIUS: f32 = 7.0;
+/// How near its middle a press takes hold of a lamp, in points.
+const LAMP_HOLD: f32 = 12.0;
 
 struct DialogTool<'a> {
     scope: &'a ToolScope<'a>,
     state: &'a mut DialogTools,
     pick: DialogPick,
     sample_pasteboard: bool,
+}
+
+impl DialogTool<'_> {
+    /// Where the lamp of Place Lamps is on the screen.
+    fn lamp_on_screen(&self, cx: &ToolContext<'_>) -> Option<egui::Pos2> {
+        let (at, _) = self.scope.with_app(|app| lamp_drag::lamp(app))?;
+        Some(cx.space()?.view.to_screen(Point::new(at[0], at[1])))
+    }
 }
 
 impl CanvasTool for DialogTool<'_> {
@@ -100,6 +110,7 @@ impl CanvasTool for DialogTool<'_> {
             return if sampled_pasteboard || !eyedropper { ToolAction::Done } else { ToolAction::Ignored };
         }
         let (pick, mods) = (self.pick, pointer.mods);
+        let on_lamp = pick == DialogPick::Lamp && self.lamp_on_screen(cx).is_some_and(|lamp| lamp.distance(pointer.pos) <= LAMP_HOLD);
         let state = &mut *self.state;
         // `(took the press, the press is the whole gesture)`
         let (took, click) = self.scope.with_app(|app| {
@@ -125,7 +136,7 @@ impl CanvasTool for DialogTool<'_> {
                     state.moved_from = surface_blend_drag::press(app);
                     (state.moved_from.is_some(), false)
                 }
-                DialogPick::Lamp => (lamp_drag::place(app, at), false),
+                DialogPick::Lamp => (lamp_drag::press(app, at, on_lamp), false),
             }
         });
         if !took {
@@ -246,9 +257,9 @@ impl CanvasTool for DialogTool<'_> {
         if self.pick != DialogPick::Lamp {
             return;
         }
-        let Some((at, color)) = self.scope.with_app(|app| lamp_drag::lamp(app)) else { return };
-        let (Some(space), Some(style)) = (cx.space(), cx.style()) else { return };
-        let disc = PaintShape::Circle(space.view.to_screen(Point::new(at[0], at[1])), LAMP_RADIUS);
+        let Some((_, color)) = self.scope.with_app(|app| lamp_drag::lamp(app)) else { return };
+        let (Some(at), Some(style)) = (self.lamp_on_screen(cx), cx.style()) else { return };
+        let disc = PaintShape::Circle(at, LAMP_RADIUS);
         let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         if !self.scope.with_app(|app| lamp_drag::lamp_is_shown(app)) {
             draw.data_fill(&disc, DataColor::new(egui::Color32::from_rgb(r, g, b)));

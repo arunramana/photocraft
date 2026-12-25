@@ -8,11 +8,12 @@
 use std::sync::{Arc, Mutex};
 
 use photocraft_algo::lamps::Scene;
+use photocraft_doc::{DocId, LayerId};
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 
-use super::{ANOTHER_PICTURE, Lighting, PLACE_LAMPS, SKETCH_SIDE, finish_surface, finisher, lamps, light_surface, scene_of};
+use super::{ANOTHER_PICTURE, Lighting, PLACE_LAMPS, SKETCH_SIDE, finish_surface, finisher, height_in, lamps, light_surface, scene_of};
 use crate::{Result, Session};
 
 /// A new document of one grey layer, transparent in its top `clear` rows.
@@ -142,7 +143,7 @@ fn the_depth_model_runs_again_only_for_another_photo_or_model() {
     let last = Mutex::new(None);
     let runs = std::cell::Cell::new(0);
     let scene = |v: f32, model: &str| {
-        scene_of(&last, &vec![[v, v, v, 1.0]; 40 * 30], (40, 30), false, model, || {
+        scene_of(&last, (DocId(1), LayerId(2)), &vec![[v, v, v, 1.0]; 40 * 30], (40, 30), false, model, || {
             runs.set(runs.get() + 1);
             Ok((0..40 * 30).map(|i| (i % 40) as f32 / 40.0).collect())
         })
@@ -153,6 +154,20 @@ fn the_depth_model_runs_again_only_for_another_photo_or_model() {
     scene(0.6, "a");
     scene(0.6, "b");
     assert_eq!(runs.get(), 3, "another photo, then another model");
+}
+
+#[test]
+fn a_clicked_spot_gives_the_height_of_a_lamp_there_only_in_the_layer_measured() {
+    let last = Mutex::new(None);
+    let photo = (DocId(1), LayerId(2));
+    // Nearer and nearer to the right.
+    let depth = || Ok((0..40 * 30).map(|i| (i % 40) as f32 / 40.0).collect());
+    scene_of(&last, photo, &vec![[0.5, 0.5, 0.5, 1.0]; 40 * 30], (40, 30), false, "a", depth).unwrap();
+    let last = last.into_inner().unwrap().unwrap();
+    let at = |x: f32| height_in(&last, photo, x, 0.5).unwrap();
+    assert!(at(0.1) < at(0.5) && at(0.5) < at(0.9), "farther back on farther things");
+    assert!([-0.5, 0.0, 1.0, 1.5].iter().all(|x| (-0.3..=2.0).contains(&at(*x))), "as the command takes it");
+    assert_eq!(height_in(&last, (DocId(1), LayerId(3)), 0.5, 0.5), None);
 }
 
 /// A photo with detail everywhere, wider than the copy sent to the model.

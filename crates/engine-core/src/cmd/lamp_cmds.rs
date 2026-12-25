@@ -24,7 +24,7 @@ use photocraft_algo::relit::Relit;
 use photocraft_algo::resample::{Resample, resize_surface_in_canvas};
 use photocraft_color::convert::srgb_to_linear;
 use photocraft_color::{ColorMode, SampleType};
-use photocraft_doc::LayerContent;
+use photocraft_doc::{DocId, LayerContent, LayerId};
 use photocraft_geom::Rect;
 use photocraft_raster::{Surface, from_rgba_into};
 use serde_json::{Value, json};
@@ -123,15 +123,17 @@ impl Lighting {
 struct Measured {
     /// The photo and the model its depth is of.
     of: u64,
+    layer: (DocId, LayerId),
     scene: Arc<Scene>,
 }
 
 static LAST_SCENE: Mutex<Option<Measured>> = Mutex::new(None);
 
-/// The scene in `px` (`w` × `h`), by `model`'s depth of it. `measure` runs the model, only when
+/// The scene in `px` (`w` × `h`), a copy of `layer`, by `model`'s depth of it. `measure` runs the model, only when
 /// `last` is of another photo or model; a caller that finds one being measured waits for it.
 fn scene_of(
     last: &Mutex<Option<Measured>>,
+    layer: (DocId, LayerId),
     px: &[[f32; 4]],
     (w, h): (usize, usize),
     linear: bool,
@@ -146,13 +148,27 @@ fn scene_of(
     }
     let of = hash.finish();
     let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(kept) = last.as_ref().filter(|kept| kept.of == of) {
+    if let Some(kept) = last.as_mut().filter(|kept| kept.of == of) {
+        kept.layer = layer;
         return Ok(Arc::clone(&kept.scene));
     }
     let scene = Scene::from_depth(px, &measure()?, w, h, linear).map(Arc::new);
     let scene = scene.ok_or_else(|| EngineError::Other("The shape of this photo could not be measured.".into()))?;
-    *last = Some(Measured { of, scene: Arc::clone(&scene) });
+    *last = Some(Measured { of, layer, scene: Arc::clone(&scene) });
     Ok(scene)
+}
+
+/// The `height` that stands a lamp just in front of what the active layer shows at (`x`, `y`), fractions of the
+/// canvas. `None` until a preview has measured that layer; it never waits for one.
+pub fn height_at(s: &Session, x: f32, y: f32) -> Option<f64> {
+    let d = s.active()?;
+    let last = LAST_SCENE.try_lock().ok()?;
+    height_in(last.as_ref()?, (d.doc.id, d.active_layer?), x, y)
+}
+
+fn height_in(kept: &Measured, layer: (DocId, LayerId), x: f32, y: f32) -> Option<f64> {
+    // Whole steps of the dialog's slider.
+    (kept.layer == layer).then(|| (f64::from(kept.scene.height_at(x, y)) * 100.0).round() / 100.0)
 }
 
 /// A copy of an image, at most as large as asked.
@@ -292,6 +308,7 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
     let lighting = Lighting::read(p)?;
     let model = ai_ready()?;
     let count = lighting.lamps.len();
+    let layer = (d.doc.id, id);
     lens_cmds::try_run_filter(
         s,
         PLACE_LAMPS,
@@ -301,7 +318,7 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
         false,
         // On the worker: the first time, the model takes a second or two.
         move |surf, canvas| {
-            let scene = |px: &[[f32; 4]], (w, h), linear| scene_of(&LAST_SCENE, px, (w, h), linear, &model, || ai_depth(px, w, h, linear));
+            let scene = |px: &[[f32; 4]], (w, h), linear| scene_of(&LAST_SCENE, layer, px, (w, h), linear, &model, || ai_depth(px, w, h, linear));
             match finisher {
                 None => light_surface(surf, canvas, &lighting, scene),
                 Some(finisher) => finisher.light(surf, canvas, &lighting, scene),
