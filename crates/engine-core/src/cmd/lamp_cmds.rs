@@ -10,7 +10,8 @@
 //!
 //! `finish` asks the model the person chose for the shared Craft AI tool "AI finish" for the light
 //! instead (`ai`, desktop only; see `relight_ai`): it gets the photo and the lamps, and only the
-//! light of its answer is used ([`photocraft_algo::relit`]). `removeDots` also asks it to leave out the
+//! light of its answer is used ([`photocraft_algo::relit`]), over as much of the photo's own light as
+//! `ambient` keeps, so lamps lit in the photo stay lit. `removeDots` also asks it to leave out the
 //! small reflections of the old lamps, and shows its picture at those spots.
 //!
 //! One lamp is given by the plain params, as the dialog has them, or any number of them by `lights`,
@@ -310,7 +311,7 @@ fn finish_surface(
     let (answer, size) = model(&photo, &picture(&lit, SKETCH_SIDE)).map_err(EngineError::Other)?;
     let answer = resized(&answer, size, photo.1);
     let measure = if without_dots { Relit::without_dots } else { Relit::from_picture };
-    let light = measure(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?;
+    let light = measure(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?.keeping(lighting.keep);
     let linear = surf.format().sample == SampleType::F32;
     Ok(relit_surface(surf, canvas, Some(&lighting.drawn(&scene)), |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear)))
 }
@@ -458,7 +459,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Place Lamps…",
         menu: &["Filter", "Render"],
         shortcut: None,
-        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":-0.3..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"showLamp":bool=false,"mist":0..100=0,"layer":id?,"lights":json,"finish":"none|ai"="none","removeDots":bool=false} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, -0.3 just before the farthest, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; showLamp: the lamps themselves are seen, behind what is nearer than them, with a bright outline on it; mist: how thick the mist is that shows the lamps' light in the air, with dark beams behind what stands in it; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused; removeDots: with finish ai, also takes away small bright reflections of the old lamps, for shiny things: fine bright patterns can be redrawn)"##,
+        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":-0.3..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"showLamp":bool=false,"mist":0..100=0,"layer":id?,"lights":json,"finish":"none|ai"="none","removeDots":bool=false} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, -0.3 just before the farthest, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays, also with finish ai, where 0 leaves only the light of the model's picture; showLamp: the lamps themselves are seen, behind what is nearer than them, with a bright outline on it; mist: how thick the mist is that shows the lamps' light in the air, with dark beams behind what stands in it; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused; removeDots: with finish ai, also takes away small bright reflections of the old lamps, for shiny things: fine bright patterns can be redrawn)"##,
         enabled,
         run: place_lamps,
         journal: true,

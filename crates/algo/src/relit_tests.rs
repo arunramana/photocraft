@@ -146,6 +146,39 @@ fn a_photo_with_no_reflections_is_lit_the_same_either_way() {
     assert_eq!(relit_without_dots(&photo, &lit), relit(&photo, &lit));
 }
 
+/// `photo` in the light of `picture`, over `keep` of its own light.
+fn relit_keeping(photo: &[[f32; 4]], picture: &[[f32; 4]], keep: f32) -> Vec<[f32; 4]> {
+    let mut px = photo.to_vec();
+    Relit::from_picture(photo, picture, W, H).unwrap().keeping(keep).apply(&mut px, AREA, PHOTO, false);
+    px
+}
+
+#[test]
+fn a_lamp_the_picture_switched_off_comes_back_with_the_photos_own_light() {
+    // A lit lamp shade in the photo, as dim as the wall in the picture.
+    let shade = |x: f32| if (100.0..130.0).contains(&x) { [5.0; 3] } else { [1.0; 3] };
+    let (photo, picture) = (wall(0.0, shade), wall(0.0, |_| [0.5; 3]));
+    // How much brighter the shade is than the wall beside it.
+    let stands_out = |keep: f32| {
+        let out = relit_keeping(&photo, &picture, keep);
+        let mean = |x0: usize| (40..120).flat_map(|y| (x0..x0 + 20).map(move |x| y * W + x)).map(|i| out[i][1]).sum::<f32>() / 1600.0;
+        mean(105) - mean(160)
+    };
+    let (none, some, more) = (stands_out(0.0), stands_out(0.3), stands_out(0.6));
+    assert!(some > none + 0.1 && more > some + 0.05, "{none}, {some} and {more}");
+}
+
+#[test]
+fn the_photos_own_light_only_adds_and_never_clips() {
+    let photo = wall(0.0, |x| [1.0 + x / 60.0; 3]);
+    let picture = wall(0.0, |x| [5.0 - x / 80.0, 4.0, 3.0]);
+    let (none, all) = (relit(&photo, &picture), relit_keeping(&photo, &picture, 1.0));
+    assert!(relit_keeping(&photo, &picture, 0.0) == none, "none of it changes nothing");
+    for (n, a) in none.iter().zip(&all) {
+        assert!((0..3).all(|c| a[c] >= n[c] && a[c] <= n[c].max(1.0)), "{n:?} became {a:?}");
+    }
+}
+
 #[test]
 fn transparency_and_what_is_not_a_number_stay() {
     let (photo, lit) = (wall(0.0, |_| [1.0; 3]), wall(0.0, warm));
