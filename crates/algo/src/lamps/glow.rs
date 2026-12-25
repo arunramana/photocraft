@@ -113,27 +113,9 @@ impl Glow {
     /// pixels (width, height), sRGB-encoded unless `linear`. `was` is the same part of the photo
     /// before it was lit: the lamps go behind things along its edges. Alpha stays as it is.
     pub fn apply(&self, lit: &mut [[f32; 4]], was: &[[f32; 4]], area: Rect, photo: (u32, u32), linear: bool) {
-        let size = (photo.0.max(1) as f32, photo.1.max(1) as f32);
-        let width = area.width() as usize;
-        if self.lamps.is_empty() || lit.len() != was.len() {
-            return;
+        if !self.lamps.is_empty() {
+            add_light(lit, was, area, photo, linear, |at, size, surface| self.light_at(at, size, surface));
         }
-        par_rows(lit, width, 1, |row, line| {
-            let v = ((area.y0 + row as i32) as f32 + 0.5) / size.1;
-            for (col, (p, was)) in line.iter_mut().zip(&was[row * width..]).enumerate() {
-                if !p.iter().chain(was).all(|v| v.is_finite()) {
-                    continue;
-                }
-                let u = ((area.x0 + col as i32) as f32 + 0.5) / size.0;
-                let surface = [was[0], was[1], was[2]].map(|v| to_linear(v, linear));
-                let add = self.light_at([u, v], size, surface);
-                for (c, add) in add.into_iter().enumerate().filter(|(_, add)| *add > 0.0) {
-                    let now = to_linear(p[c], linear);
-                    let v = roll_off(now + add, now);
-                    p[c] = if linear { v } else { linear_to_srgb(v) };
-                }
-            }
-        });
     }
 
     /// The light the lamps add at (`u`, `v`), fractions of the photo's `size`, where its colour is `surface`.
@@ -156,6 +138,38 @@ impl Glow {
         }
         sum
     }
+}
+
+/// Adds light to the straight RGBA pixels `lit`, as [`Glow::apply`] takes them with `was`. `light` gives
+/// it for a place, as fractions of the photo's size, that size in pixels, and the photo's colour there.
+pub(super) fn add_light(
+    lit: &mut [[f32; 4]],
+    was: &[[f32; 4]],
+    area: Rect,
+    photo: (u32, u32),
+    linear: bool,
+    light: impl Fn([f32; 2], (f32, f32), [f32; 3]) -> [f32; 3] + Sync,
+) {
+    let size = (photo.0.max(1) as f32, photo.1.max(1) as f32);
+    let width = area.width() as usize;
+    if lit.len() != was.len() {
+        return;
+    }
+    par_rows(lit, width, 1, |row, line| {
+        let v = ((area.y0 + row as i32) as f32 + 0.5) / size.1;
+        for (col, (p, was)) in line.iter_mut().zip(&was[row * width..]).enumerate() {
+            if !p.iter().chain(was).all(|v| v.is_finite()) {
+                continue;
+            }
+            let u = ((area.x0 + col as i32) as f32 + 0.5) / size.0;
+            let add = light([u, v], size, [was[0], was[1], was[2]].map(|v| to_linear(v, linear)));
+            for (c, add) in add.into_iter().enumerate().filter(|(_, add)| *add > 0.0) {
+                let now = to_linear(p[c], linear);
+                let v = roll_off(now + add, now);
+                p[c] = if linear { v } else { linear_to_srgb(v) };
+            }
+        }
+    });
 }
 
 #[cfg(test)]
