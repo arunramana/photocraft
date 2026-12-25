@@ -4,7 +4,8 @@
 //! [`Scene::from_depth`] turns the depth into the place and direction of every surface and guesses
 //! the light already in the photo. It needs only the photo, so a live preview keeps it while a lamp
 //! moves. [`Scene::light`] then works out the new light, and [`Light::apply`] multiplies the photo by
-//! it: nothing is ever drawn, so no shape or texture can change.
+//! it: nothing is ever drawn, so no shape or texture can change. [`Scene::glow`] is apart from that:
+//! it shows the lamps themselves.
 //!
 //! The scene is measured on a reduced copy of the photo. [`Light`] is kept as a straight-line fit of
 //! the light against the photo's brightness around each pixel (a guided filter), so on the
@@ -17,6 +18,9 @@ use photocraft_geom::Rect;
 use crate::matting::{box_mean, guided_filter_gray};
 use crate::photo_util::{bilinear, linear_to_srgb, par_map, par_rows, srgb_to_linear};
 use crate::surface_blend::quantile;
+
+mod glow;
+pub use glow::Glow;
 
 /// How far away the farthest surface is. A depth map gives the order of things, not their distance.
 const FAR: f32 = 2.9;
