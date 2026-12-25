@@ -5,7 +5,8 @@
 //! AI tool "Surface depth" (desktop only; see `depth_ai`), measured on a reduced copy of the layer.
 //! The last photo's shape is kept, so only the first preview waits for the model and a lamp can be
 //! dragged live. The light multiplies the layer's own pixels; nothing is drawn, unless `showLamp`
-//! asks for the lamps themselves: bulbs with a glow, hidden by what is nearer, which they outline.
+//! asks for the lamps themselves: bulbs with a glow, hidden by what is nearer, which they outline, or
+//! `mist` for air that shows their light.
 //!
 //! `finish` asks the model the person chose for the shared Craft AI tool "AI finish" for the light
 //! instead (`ai`, desktop only; see `relight_ai`): it gets the photo and the lamps, and only the
@@ -18,7 +19,7 @@
 use std::hash::Hasher as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use photocraft_algo::lamps::{Glow, Lamp, Scene};
+use photocraft_algo::lamps::{Glow, Lamp, Mist, Scene};
 #[cfg(not(target_arch = "wasm32"))]
 use photocraft_algo::relit::Relit;
 use photocraft_algo::resample::{Resample, resize_surface_in_canvas};
@@ -106,16 +107,45 @@ struct Lighting {
     keep: f32,
     /// Whether the lamps themselves are seen.
     show: bool,
+    /// How thick the mist in the air is, 0 for none to 1.
+    mist: f32,
+}
+
+/// What is drawn on a photo after its light: the lamps themselves and the mist they light, when asked for.
+struct Drawn {
+    glow: Option<Glow>,
+    mist: Option<Mist>,
+}
+
+impl Drawn {
+    fn is_empty(&self) -> bool {
+        self.glow.is_none() && self.mist.is_none()
+    }
+
+    /// Adds it to the pixels `lit` of `area`, which were `was` before they were lit.
+    fn apply(&self, lit: &mut [[f32; 4]], was: &[[f32; 4]], area: Rect, photo: (u32, u32), linear: bool) {
+        if let Some(glow) = &self.glow {
+            glow.apply(lit, was, area, photo, linear);
+        }
+        if let Some(mist) = &self.mist {
+            mist.apply(lit, was, area, photo, linear);
+        }
+    }
 }
 
 impl Lighting {
     fn read(p: &Value) -> Result<Lighting> {
-        Ok(Lighting { lamps: lamps(p)?, keep: number(p, "ambient", 30.0, 0.0..=100.0)? / 100.0, show: p["showLamp"] == true })
+        Ok(Lighting {
+            lamps: lamps(p)?,
+            keep: number(p, "ambient", 30.0, 0.0..=100.0)? / 100.0,
+            show: p["showLamp"] == true,
+            mist: number(p, "mist", 0.0, 0.0..=100.0)? / 100.0,
+        })
     }
 
-    /// The lamps themselves in `scene`, when they are seen.
-    fn glow(&self, scene: &Scene) -> Option<Glow> {
-        self.show.then(|| scene.glow(&self.lamps))
+    /// What is drawn on a photo of `scene`.
+    fn drawn(&self, scene: &Scene) -> Drawn {
+        Drawn { glow: self.show.then(|| scene.glow(&self.lamps)), mist: (self.mist > 0.0).then(|| scene.mist(&self.lamps, self.mist)) }
     }
 }
 
@@ -196,18 +226,18 @@ fn reduced(surf: &Surface, canvas: Rect, side: u32) -> Reduced {
 }
 
 /// `surf`, a layer of an image that fills `canvas`, with `light` applied to its pixels, band by band,
-/// and then the lamps themselves; `light` is given each band's pixels and place.
-fn relit_surface(surf: &Surface, canvas: Rect, glow: Option<&Glow>, light: impl Fn(&mut [[f32; 4]], Rect)) -> Surface {
+/// and then with what is `drawn` on it; `light` is given each band's pixels and place.
+fn relit_surface(surf: &Surface, canvas: Rect, drawn: Option<&Drawn>, light: impl Fn(&mut [[f32; 4]], Rect)) -> Surface {
     let (fmt, area) = (surf.format(), surf.content_bounds());
     let mut out = surf.clone();
     for y in (area.y0..area.y1).step_by(BAND as usize) {
         let band = Rect::new(area.x0, y, area.x1, (y + BAND).min(area.y1));
         let mut px = vec![[0.0f32; 4]; band.width() as usize * band.height() as usize];
         surf.read_rgba_into(band, &mut px);
-        let was = glow.map(|glow| (glow, px.clone()));
+        let was = drawn.filter(|drawn| !drawn.is_empty()).map(|drawn| (drawn, px.clone()));
         light(&mut px, band);
-        if let Some((glow, was)) = was {
-            glow.apply(&mut px, &was, band, (canvas.width(), canvas.height()), fmt.sample == SampleType::F32);
+        if let Some((drawn, was)) = was {
+            drawn.apply(&mut px, &was, band, (canvas.width(), canvas.height()), fmt.sample == SampleType::F32);
         }
         let mut data = vec![0.0f32; px.len() * fmt.channels()];
         for (p, o) in px.iter().zip(data.chunks_exact_mut(fmt.channels())) {
@@ -232,13 +262,13 @@ fn light_surface(
     }
     let seen = reduced(surf, canvas, SCENE_SIDE);
     let scene = scene(&seen.px, seen.size, seen.linear)?;
-    Ok(light_by(&scene, surf, canvas, lighting, lighting.glow(&scene).as_ref()))
+    Ok(light_by(&scene, surf, canvas, lighting, Some(&lighting.drawn(&scene))))
 }
 
-/// `surf` in the light that `scene` works out, with `glow` for the lamps themselves.
-fn light_by(scene: &Scene, surf: &Surface, canvas: Rect, lighting: &Lighting, glow: Option<&Glow>) -> Surface {
+/// `surf` in the light that `scene` works out, with what is `drawn` on it.
+fn light_by(scene: &Scene, surf: &Surface, canvas: Rect, lighting: &Lighting, drawn: Option<&Drawn>) -> Surface {
     let (light, linear) = (scene.light(&lighting.lamps, lighting.keep), surf.format().sample == SampleType::F32);
-    relit_surface(surf, canvas, glow, |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear))
+    relit_surface(surf, canvas, drawn, |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear))
 }
 
 /// `px` (`w` × `h`) at `to`.
@@ -256,7 +286,7 @@ fn resized(px: &[[f32; 4]], (w, h): (usize, usize), to: (usize, usize)) -> Vec<[
 /// [`light_surface`] with the light of a model's picture. `scene` lights the sketch the model goes by,
 /// and `model` answers the photo and the sketch, both sRGB-encoded, with its picture of any size.
 /// `without_dots` also takes away the old lamps' reflections that picture doesn't have. The lamps
-/// themselves are left out of the sketch and added to the result.
+/// themselves and the mist are left out of the sketch and added to the result.
 #[cfg(not(target_arch = "wasm32"))]
 fn finish_surface(
     surf: &Surface,
@@ -282,7 +312,7 @@ fn finish_surface(
     let measure = if without_dots { Relit::without_dots } else { Relit::from_picture };
     let light = measure(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?;
     let linear = surf.format().sample == SampleType::F32;
-    Ok(relit_surface(surf, canvas, lighting.glow(&scene).as_ref(), |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear)))
+    Ok(relit_surface(surf, canvas, Some(&lighting.drawn(&scene)), |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -428,7 +458,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Place Lamps…",
         menu: &["Filter", "Render"],
         shortcut: None,
-        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":-0.3..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"showLamp":bool=false,"layer":id?,"lights":json,"finish":"none|ai"="none","removeDots":bool=false} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, -0.3 just before the farthest, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; showLamp: the lamps themselves are seen, behind what is nearer than them, with a bright outline on it; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused; removeDots: with finish ai, also takes away small bright reflections of the old lamps, for shiny things: fine bright patterns can be redrawn)"##,
+        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":-0.3..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"showLamp":bool=false,"mist":0..100=0,"layer":id?,"lights":json,"finish":"none|ai"="none","removeDots":bool=false} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, -0.3 just before the farthest, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; showLamp: the lamps themselves are seen, behind what is nearer than them, with a bright outline on it; mist: how thick the mist is that shows the lamps' light in the air, with dark beams behind what stands in it; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused; removeDots: with finish ai, also takes away small bright reflections of the old lamps, for shiny things: fine bright patterns can be redrawn)"##,
         enabled,
         run: place_lamps,
         journal: true,

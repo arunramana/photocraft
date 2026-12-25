@@ -738,6 +738,7 @@ fn place_lamps(params: &mut Vec<Param>) {
         ("diffusion", tl!("Soft Shadows")),
         ("ambient", tl!("Keep Photo's Light")),
         ("showLamp", tl!("Show Lamp")),
+        ("mist", tl!("Mist")),
         ("removeDots", tl!("Remove Old Light Dots (With AI)")),
     ];
     for (key, label) in labels {
