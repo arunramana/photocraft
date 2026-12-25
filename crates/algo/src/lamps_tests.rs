@@ -62,6 +62,30 @@ fn a_post_casts_a_shadow_on_the_wall_away_from_the_lamp() {
 }
 
 #[test]
+fn a_lamp_moved_through_a_post_never_goes_out() {
+    // From in front of the post, through it, to halfway to the wall: the wall beside it stays lit.
+    let beside = |height: f32| around(&lit(post, &[Lamp { height, ..lamp(0.5, 0.5) }]), 215, 100);
+    let front = beside(0.4);
+    for step in 0..=15 {
+        let height = 0.4 - 0.02 * step as f32;
+        assert!(beside(height) > 0.5 * front, "at {height}: {} vs {front}", beside(height));
+    }
+}
+
+#[test]
+fn a_coloured_lamp_stays_coloured_on_dark_things() {
+    let dark = [[0.05, 0.05, 0.05, 1.0]; 64 * 40];
+    let light = [[0.6, 0.6, 0.6, 1.0]; 64 * 40];
+    let photo: Vec<[f32; 4]> = [dark, light].concat();
+    let scene = Scene::from_depth(&photo, &vec![0.4; photo.len()], 64, 80, false).unwrap();
+    let mut px = photo.clone();
+    let red = Lamp { color: [1.0, 0.4, 0.4], power: 2.0, ..lamp(0.5, 0.2) };
+    scene.light(&[red], 0.0).apply(&mut px, Rect::new(0, 0, 64, 80), (64, 80), false);
+    let p = px[10 * 64 + 32];
+    assert!(p[0] > 1.3 * p[1], "{p:?}");
+}
+
+#[test]
 fn each_lamp_lights_in_its_own_colour() {
     let red = Lamp { color: [1.0, 0.0, 0.0], ..lamp(0.0, 0.5) };
     let blue = Lamp { color: [0.0, 0.0, 1.0], ..lamp(1.0, 0.5) };
