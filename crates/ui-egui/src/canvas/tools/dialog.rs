@@ -241,7 +241,7 @@ impl CanvasTool for DialogTool<'_> {
             )
     }
 
-    /// The lamp of Place Lamps, a disc of its colour where it stands: nothing in the image shows a lamp itself.
+    /// The lamp of Place Lamps, a disc of its colour where it stands. Only its rim when the image shows the lamp itself.
     fn paint(&self, draw: &Draw<'_>, cx: &ToolContext<'_>) {
         if self.pick != DialogPick::Lamp {
             return;
@@ -250,7 +250,9 @@ impl CanvasTool for DialogTool<'_> {
         let (Some(space), Some(style)) = (cx.space(), cx.style()) else { return };
         let disc = PaintShape::Circle(space.view.to_screen(Point::new(at[0], at[1])), LAMP_RADIUS);
         let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-        draw.data_fill(&disc, DataColor::new(egui::Color32::from_rgb(r, g, b)));
+        if !self.scope.with_app(|app| lamp_drag::lamp_is_shown(app)) {
+            draw.data_fill(&disc, DataColor::new(egui::Color32::from_rgb(r, g, b)));
+        }
         draw.stroke(&disc, StrokeWidth::Medium, StrokeColor::Theme(style.color(style.tokens.color.overlay.line)));
     }
 

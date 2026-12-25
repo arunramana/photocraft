@@ -61,3 +61,8 @@ pub(crate) fn lamp(app: &PhotocraftApp) -> Option<([f64; 2], [f32; 3])> {
     let (fields, size) = (top_dialog(app)?.fields(), canvas(app)?);
     Some(([fields.number("x")? * size[0], fields.number("y")? * size[1]], fields.color("color").unwrap_or([1.0; 3])))
 }
+
+/// Whether the preview shows the lamp itself, so that nothing needs to be drawn over it.
+pub(crate) fn lamp_is_shown(app: &PhotocraftApp) -> bool {
+    top_dialog(app).is_some_and(|d| d.fields().bool("showLamp") == Some(true))
+}
