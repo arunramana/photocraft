@@ -38,6 +38,18 @@ as it is: same framing, same positions and shapes, same face, expression, hair, 
 move, sharpen, smooth or repaint anything. The lamps themselves are not visible: do not draw them. Photorealistic, like the same camera shot with a different \
 lamp.";
 
+/// What is added to [`INSTRUCTION`] when the old lamps' reflections are to go: each after the sentence
+/// before it, the second in place of its first words.
+const NO_DOTS: [(&str, &str); 2] = [
+    (
+        "where they disagree with the new lamp. ",
+        "where they disagree with the new lamp. Shiny surfaces in the first image show many small bright white dots and streaks: reflections of the old \
+         lights. Remove every one of them and show the clean surface underneath, in its own colour. Do not mistake painted patterns, white markings or \
+         lettering for reflections: keep those. ",
+    ),
+    ("Do not add, ", "Apart from those reflections, do not add, "),
+];
+
 /// The colour of a lamp in a word; near-white has none of its own.
 fn color_word([r, g, b]: [f32; 3]) -> &'static str {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -96,11 +108,12 @@ fn lamp_in_words(lamp: &Lamp) -> String {
     format!("a {level}{} lamp {place}{depth}", color_word(lamp.color))
 }
 
-/// What the model is asked for.
-fn instruction(lamps: &[Lamp]) -> String {
+/// What the model is asked for: the light of `lamps`, and the photo `without_dots`.
+fn instruction(lamps: &[Lamp], without_dots: bool) -> String {
     let words: Vec<String> = lamps.iter().filter(|l| l.power > 0.0).map(lamp_in_words).collect();
     let words = if words.is_empty() { "no lamp at all, a dark room".to_owned() } else { words.join(", and ") };
-    INSTRUCTION.replace("{lamps}", &words)
+    let asked = INSTRUCTION.replace("{lamps}", &words);
+    if without_dots { NO_DOTS.iter().fold(asked, |asked, (from, to)| asked.replace(from, to)) } else { asked }
 }
 
 /// The size to ask an OpenAI image model for: the shape of a `w` × `h` photo in whole blocks of 16
@@ -212,15 +225,16 @@ fn needs_yes(service: &str) -> String {
 }
 
 /// `photo` lit by `lamps` as the chosen model sees it, at the size the model chose. `sketch` is a
-/// small copy under the free preview's light. `allowed` is the person's yes, from [`take_allowed`].
+/// small copy under the free preview's light. `without_dots` also asks it to leave out the small
+/// reflections of the old lamps. `allowed` is the person's yes, from [`take_allowed`].
 ///
 /// # Errors
 /// The sentence to show: the tool can't run, the person hasn't agreed, the job failed, or the model
 /// answered with something other than a picture.
-pub(crate) fn relight(photo: &Picture, sketch: &Picture, lamps: &[Lamp], allowed: &ConsentLedger) -> Result<Picture, String> {
+pub(crate) fn relight(photo: &Picture, sketch: &Picture, lamps: &[Lamp], without_dots: bool, allowed: &ConsentLedger) -> Result<Picture, String> {
     let png = |(px, (w, h)): &Picture| Payload::inline("image/png", encode(px, *w, *h)?).map_err(|e| e.message);
     let tools = tools()?;
-    let plan = tools.plan(TOOL, request(png(photo)?, png(sketch)?, &instruction(lamps), photo.1)?)?;
+    let plan = tools.plan(TOOL, request(png(photo)?, png(sketch)?, &instruction(lamps, without_dots), photo.1)?)?;
     if plan.needs_consent(allowed) {
         return Err(needs_yes(plan.connection_label()));
     }

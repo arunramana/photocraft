@@ -102,6 +102,50 @@ fn a_larger_photo_takes_the_light_measured_on_a_small_copy() {
     assert!(worst < 0.04, "{worst}");
 }
 
+/// The wall in a bright room.
+fn bright(_: f32) -> [f32; 3] {
+    [2.5; 3]
+}
+
+/// `px` with small white reflections 40 pixels apart.
+fn with_dots(mut px: Vec<[f32; 4]>) -> (Vec<[f32; 4]>, Vec<usize>) {
+    let dots: Vec<usize> = (0..W * H).filter(|i| (20..23).contains(&(i % W % 40)) && (20..23).contains(&(i / W % 40))).collect();
+    for i in &dots {
+        px[*i] = [0.8, 0.8, 0.8, 1.0];
+    }
+    (px, dots)
+}
+
+fn relit_without_dots(photo: &[[f32; 4]], picture: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    let mut px = photo.to_vec();
+    Relit::without_dots(photo, picture, W, H).unwrap().apply(&mut px, AREA, PHOTO, false);
+    px
+}
+
+#[test]
+fn reflections_the_picture_left_out_go_when_asked_for() {
+    let (photo, dots) = with_dots(wall(0.0, bright));
+    let lit = wall(0.0, warm);
+    let worst = apart_at_most(&relit_without_dots(&photo, &lit), &lit);
+    assert!(worst < 0.04, "{worst}");
+    let kept = relit(&photo, &lit);
+    assert!(dots.iter().all(|i| kept[*i][0] > lit[*i][0] + 0.05), "and stay when not");
+}
+
+#[test]
+fn bright_spots_the_picture_kept_stay() {
+    let (photo, dots) = with_dots(wall(0.0, bright));
+    let out = relit_without_dots(&photo, &photo);
+    assert!(dots.iter().all(|i| out[*i][0] > 0.78));
+    assert!(apart_at_most(&out, &photo) < 0.01);
+}
+
+#[test]
+fn a_photo_with_no_reflections_is_lit_the_same_either_way() {
+    let (photo, lit) = (wall(0.0, |_| [1.0; 3]), wall(0.0, warm));
+    assert_eq!(relit_without_dots(&photo, &lit), relit(&photo, &lit));
+}
+
 #[test]
 fn transparency_and_what_is_not_a_number_stay() {
     let (photo, lit) = (wall(0.0, |_| [1.0; 3]), wall(0.0, warm));

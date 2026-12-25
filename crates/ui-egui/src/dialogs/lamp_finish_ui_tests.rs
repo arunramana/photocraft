@@ -56,6 +56,17 @@ fn the_question_names_the_service_the_model_and_the_cost() {
 }
 
 #[test]
+fn the_question_says_when_more_than_the_light_is_used() {
+    let (mut h, id) = placing();
+    h.get_by_label("Remove Old Light Dots (With AI)").click();
+    h.run_steps(4);
+    question(h.state_mut(), id, ask(PRICED));
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("took away a small reflection").is_some());
+    assert!(h.query_by_label_contains("Only the light").is_none());
+}
+
+#[test]
 fn a_model_with_no_known_price_is_not_given_one() {
     let (mut h, id) = placing();
     question(h.state_mut(), id, ask("another-model"));

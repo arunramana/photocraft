@@ -75,7 +75,7 @@ fn nothing_is_sent_until_the_person_says_yes() {
     let ask = ask().unwrap().expect("a service with a key is asked about");
     assert_eq!((ask.service.as_str(), ask.model.as_str()), ("Stand-in", "gpt-image-2.6-sunburst"));
     assert!(ask.address.contains("127.0.0.1"), "{}", ask.address);
-    for why in [ready(&take_allowed()).unwrap_err(), relight(&plain(48, 32), &plain(48, 32), &ONE_LAMP, &take_allowed()).unwrap_err()] {
+    for why in [ready(&take_allowed()).unwrap_err(), relight(&plain(48, 32), &plain(48, 32), &ONE_LAMP, false, &take_allowed()).unwrap_err()] {
         assert!(why.contains("Stand-in") && why.contains("your yes"), "{why}");
     }
     assert!(got.lock().unwrap().is_empty(), "nothing went out");
@@ -88,7 +88,7 @@ fn one_yes_sends_one_photo() {
     allow_once(&ask().unwrap().unwrap()).unwrap();
     let allowed = take_allowed();
     ready(&allowed).unwrap();
-    let (answer, size) = relight(&plain(96, 64), &plain(48, 32), &ONE_LAMP, &allowed).unwrap();
+    let (answer, size) = relight(&plain(96, 64), &plain(48, 32), &ONE_LAMP, false, &allowed).unwrap();
     assert_eq!((size, answer.len()), ((48, 32), 48 * 32), "the answer keeps the size the model chose");
     assert_eq!(got.lock().unwrap().len(), 1);
     assert!(ready(&take_allowed()).is_err(), "the yes is used up");
@@ -112,7 +112,7 @@ fn the_photo_goes_with_its_sketch_the_lamps_and_the_options_the_model_takes() {
     let _turn = turn();
     let got = stand_in("gpt-image-2.6-sunburst");
     allow_once(&ask().unwrap().unwrap()).unwrap();
-    relight(&plain(96, 64), &plain(48, 32), &ONE_LAMP, &take_allowed()).unwrap();
+    relight(&plain(96, 64), &plain(48, 32), &ONE_LAMP, false, &take_allowed()).unwrap();
     let request = got.lock().unwrap()[0].clone();
     assert!(request.starts_with("POST /v1/images/edits "), "{}", request.lines().next().unwrap());
     assert_eq!(request.matches("PNG\r\n").count(), 2, "the photo and the sketch");
@@ -120,6 +120,13 @@ fn the_photo_goes_with_its_sketch_the_lamps_and_the_options_the_model_takes() {
     for (name, value) in [("quality", "medium"), ("complexity", "low"), ("size", &answer_size(96, 64))] {
         assert!(request.contains(&format!("name=\"{name}\"\r\n\r\n{value}\r\n")), "{name} is {value}");
     }
+}
+
+#[test]
+fn the_model_is_asked_to_leave_reflections_out_only_when_wanted() {
+    let (kept, dropped) = (instruction(&ONE_LAMP, false), instruction(&ONE_LAMP, true));
+    assert!(!kept.contains("reflections") && kept.contains(" Do not add, remove,"));
+    assert!(dropped.contains("Remove every one of them") && dropped.contains(" Apart from those reflections, do not add, remove,"));
 }
 
 #[test]
@@ -146,6 +153,6 @@ fn lamps_are_told_in_words() {
     assert_eq!(lamp_in_words(&lamp(1.1, 0.1, white, 2.0)), "a bright neutral white lamp just outside the frame on the right, near the top");
     assert_eq!(lamp_in_words(&lamp(0.5, -0.1, [0.05, 0.1, 1.0], 0.3)), "a dim blue lamp just above the frame, in the middle");
     assert_eq!(lamp_in_words(&lamp(0.1, 0.9, [1.0, 0.0, 0.0], 1.0)), "a red lamp inside the picture on the left, near the bottom");
-    let two = instruction(&[lamp(0.5, 0.5, white, 1.0), lamp(0.5, 0.5, white, 0.0), lamp(1.1, 0.5, white, 1.0)]);
+    let two = instruction(&[lamp(0.5, 0.5, white, 1.0), lamp(0.5, 0.5, white, 0.0), lamp(1.1, 0.5, white, 1.0)], false);
     assert_eq!(two.matches("neutral white lamp").count(), 2, "a lamp that is off is left out");
 }

@@ -174,7 +174,7 @@ fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
     let lamp = lamps(&json!({"x": 0.1, "y": 0.5})).unwrap();
     let mut asked = None;
-    let out = finish_surface(&surf, canvas, &lamp, 0.3, wall, |photo, sketch| {
+    let out = finish_surface(&surf, canvas, &lamp, 0.3, false, wall, |photo, sketch| {
         asked = Some((photo.1, sketch.1));
         // The photo, darker towards the right.
         let w = photo.1.0;
@@ -188,12 +188,34 @@ fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
 }
 
 #[test]
+fn reflections_the_model_left_out_go_only_when_asked_for() {
+    let mut s = textured(640, 320);
+    let clean = active_surface(&s);
+    let id = s.active().unwrap().active_layer.unwrap();
+    let dot = Rect::new(300, 150, 304, 154);
+    s.edit("glint", |doc, _| {
+        doc.layer_mut(id).unwrap().surface_mut().unwrap().write_region(dot, &[0.85, 0.85, 0.85, 1.0].repeat(16));
+        Ok(())
+    })
+    .unwrap();
+    let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
+    let lamp = lamps(&json!({})).unwrap();
+    let lit = |without_dots| {
+        let picture = pixels(&clean, canvas);
+        let out = finish_surface(&surf, canvas, &lamp, 0.3, without_dots, wall, |_, _| Ok((picture, (640, 320)))).unwrap();
+        mean(&out, dot)
+    };
+    assert!(lit(false) > mean(&clean, dot) + 0.15, "the dot stays: {}", lit(false));
+    assert!((lit(true) - mean(&clean, dot)).abs() < 0.03, "{} for {}", lit(true), mean(&clean, dot));
+}
+
+#[test]
 fn a_different_picture_or_a_failed_model_changes_nothing() {
     let s = textured(640, 320);
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
     let lamp = lamps(&json!({})).unwrap();
     let run = |model: &dyn Fn(&super::Picture) -> std::result::Result<super::Picture, String>| {
-        finish_surface(&surf, canvas, &lamp, 0.3, wall, |photo, _| model(photo)).unwrap_err().to_string()
+        finish_surface(&surf, canvas, &lamp, 0.3, false, wall, |photo, _| model(photo)).unwrap_err().to_string()
     };
     let stripes =
         |(px, size): &super::Picture| ((0..px.len()).map(|i| if (i / size.0 + i % size.0) / 25 % 2 == 0 { [0.9; 4] } else { [0.1; 4] }).collect(), *size);
@@ -210,7 +232,7 @@ fn a_script_cannot_send_the_photo_and_a_yes_is_used_up_whatever_happens() {
     assert!(why.contains("your yes"), "{why}");
     super::relight_ai::allow_once(&super::relight_ai::ask().unwrap().unwrap()).unwrap();
     s.execute(PLACE_LAMPS, json!({"finish": "ai", "lights": [{}, {}, {}, {}]})).unwrap_err();
-    assert!(finisher().is_err(), "gone with the run it was given for");
+    assert!(finisher(false).is_err(), "gone with the run it was given for");
     let why = s.execute(PLACE_LAMPS, json!({"finish": "best"})).unwrap_err().to_string();
     assert!(why.contains("none|ai"), "{why}");
     assert!(got.lock().unwrap().is_empty(), "nothing went out");
