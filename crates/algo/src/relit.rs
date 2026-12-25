@@ -14,9 +14,15 @@
 //! The change of light is averaged over nearby pixels that look alike in both pictures (a joint
 //! bilateral filter), so it is free of the model's texture yet stops at the edges of things, of
 //! shadows that are gone and of shadows that are new.
+//!
+//! [`Relit::without_dots`] also takes away small bright reflections of the old lamps that the model
+//! left out ([`dots`]). Only there does a little of the model's picture show.
+
+mod dots;
 
 use photocraft_geom::Rect;
 
+use self::dots::{Dots, blend};
 use crate::direct::{Plane, Pose, register};
 use crate::matting::{box_mean, gaussian_blur};
 use crate::panorama::Motion;
@@ -59,6 +65,8 @@ pub struct Relit {
     gain: Vec<f32>,
     /// What each pixel of the photo looks like, which the gain is lined up with on a larger one.
     looks: Vec<[f32; 3]>,
+    /// The old lamps' reflections to take away.
+    dots: Option<Dots>,
 }
 
 /// `v` as linear light, 0 where it isn't a number.
@@ -222,10 +230,25 @@ impl Relit {
     /// fit or `picture` shows something else.
     #[must_use]
     pub fn from_picture(photo: &[[f32; 4]], picture: &[[f32; 4]], w: usize, h: usize) -> Option<Relit> {
+        Relit::measure(photo, picture, w, h, false)
+    }
+
+    /// [`Relit::from_picture`] that also takes away the small bright reflections of the old lamps
+    /// which `picture` doesn't have, so ask the model to leave them out. Fine bright patterns the
+    /// model redrew can pass for them.
+    #[must_use]
+    pub fn without_dots(photo: &[[f32; 4]], picture: &[[f32; 4]], w: usize, h: usize) -> Option<Relit> {
+        Relit::measure(photo, picture, w, h, true)
+    }
+
+    fn measure(photo: &[[f32; 4]], picture: &[[f32; 4]], w: usize, h: usize, drop_dots: bool) -> Option<Relit> {
         if w < 16 || h < 16 || w.checked_mul(h) != Some(photo.len()) || photo.len() != picture.len() {
             return None;
         }
         let picture = line_up(photo, picture, w, h)?;
+        let dots = drop_dots.then(|| Dots::missing_from(&picture, photo, w, h));
+        let clean = dots.as_ref().map(|dots| dots.removed(photo));
+        let photo = clean.as_deref().unwrap_or(photo);
         let (was, now) = (logs(photo, FLOOR), logs(&picture, FLOOR));
         let change: Vec<[f32; 3]> = was.iter().zip(&now).map(|(a, b)| [b[0] - a[0], b[1] - a[1], b[2] - a[2]]).collect();
         let (looks, lit) = (looks(photo, w, h), looks(&picture, w, h));
@@ -256,7 +279,7 @@ impl Relit {
                 }
             }
         });
-        Some(Relit { w, h, gain, looks })
+        Some(Relit { w, h, gain, looks, dots })
     }
 
     /// Relights the straight RGBA pixels `px`, which cover `area` of the photo of `photo` pixels
@@ -275,7 +298,16 @@ impl Relit {
                     continue;
                 }
                 let x = (((area.x0 + col as i32) as f32 + 0.5) * scale.0 - 0.5).clamp(0.0, (w - 1) as f32);
-                let was = [p[0], p[1], p[2]].map(|v| to_linear(v, linear));
+                let mut was = [p[0], p[1], p[2]].map(|v| to_linear(v, linear));
+                if let Some(dots) = &self.dots {
+                    let share = bilinear(&dots.share, w, h, 1, 0, x, y);
+                    if share > 0.0 {
+                        let under = dots.under.as_flattened();
+                        for (c, v) in was.iter_mut().enumerate() {
+                            *v = blend(*v, bilinear(under, w, h, 3, c, x, y), share);
+                        }
+                    }
+                }
                 let look = was.map(|v| (v + LOOKS_FLOOR).ln());
                 let (x0, y0) = (x as usize, y as usize);
                 let (mut total, mut gain) = (0.0f32, [0.0f32; 3]);

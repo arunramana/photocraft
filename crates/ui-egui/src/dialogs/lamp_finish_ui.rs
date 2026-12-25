@@ -50,10 +50,16 @@ fn question(app: &mut PhotocraftApp, id: DialogId, ask: Ask) {
         tl!("The service may charge your account for it.")
     };
     let sent = crate::i18n::fmt(
-        tl!("A copy of your photo and the lamp you placed go to {service} ({address}), where {model} lights it. Only the light of its picture is used."),
+        tl!("A copy of your photo and the lamp you placed go to {service} ({address}), where {model} lights it."),
         &[("service", &ask.service), ("address", &ask.address), ("model", &ask.model)],
     );
-    let prompt = StandardPrompt::custom(format!("{sent}\n\n{cost}"))
+    let dialog = app.framework.dialogs.get_by_id::<HostedParamDialog>(id);
+    let used = if dialog.is_some_and(|d| d.fields().bool("removeDots") == Some(true)) {
+        tl!("Its light is used, and its picture only where it took away a small reflection of the old lights.")
+    } else {
+        tl!("Only the light of its picture is used.")
+    };
+    let prompt = StandardPrompt::custom(format!("{sent} {used}\n\n{cost}"))
         .title(tl!("Send This Photo?").to_owned())
         .button(PromptChoice::Proceed, tl!("Send").to_owned())
         .button(PromptChoice::Cancel, tl!("Cancel").to_owned())

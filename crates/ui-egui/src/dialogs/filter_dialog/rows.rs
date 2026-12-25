@@ -737,6 +737,7 @@ fn place_lamps(params: &mut Vec<Param>) {
         ("intensity", tl!("Brightness")),
         ("diffusion", tl!("Soft Shadows")),
         ("ambient", tl!("Keep Photo's Light")),
+        ("removeDots", tl!("Remove Old Light Dots (With AI)")),
     ];
     for (key, label) in labels {
         if let Some(p) = row(params, key) {

@@ -8,7 +8,8 @@
 //!
 //! `finish` asks the model the person chose for the shared Craft AI tool "AI finish" for the light
 //! instead (`ai`, desktop only; see `relight_ai`): it gets the photo and the lamps, and only the
-//! light of its answer is used ([`photocraft_algo::relit`]).
+//! light of its answer is used ([`photocraft_algo::relit`]). `removeDots` also asks it to leave out the
+//! small reflections of the old lamps, and shows its picture at those spots.
 //!
 //! One lamp is given by the plain params, as the dialog has them, or any number of them by `lights`,
 //! a list whose entries take the same names.
@@ -208,12 +209,14 @@ fn resized(px: &[[f32; 4]], (w, h): (usize, usize), to: (usize, usize)) -> Vec<[
 
 /// [`light_surface`] with the light of a model's picture. `scene` lights the sketch the model goes by,
 /// and `model` answers the photo and the sketch, both sRGB-encoded, with its picture of any size.
+/// `without_dots` also takes away the old lamps' reflections that picture doesn't have.
 #[cfg(not(target_arch = "wasm32"))]
 fn finish_surface(
     surf: &Surface,
     canvas: Rect,
     lamps: &[Lamp],
     keep: f32,
+    without_dots: bool,
     scene: impl FnOnce(&[[f32; 4]], (usize, usize), bool) -> Result<Arc<Scene>>,
     model: impl FnOnce(&Picture, &Picture) -> std::result::Result<Picture, String>,
 ) -> Result<Surface> {
@@ -229,7 +232,8 @@ fn finish_surface(
     let photo = picture(surf, AI_SIDE);
     let (answer, size) = model(&photo, &picture(&lit, SKETCH_SIDE)).map_err(EngineError::Other)?;
     let answer = resized(&answer, size, photo.1);
-    let light = Relit::from_picture(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?;
+    let measure = if without_dots { Relit::without_dots } else { Relit::from_picture };
+    let light = measure(&photo.0, &answer, photo.1.0, photo.1.1).ok_or_else(|| EngineError::Other(ANOTHER_PICTURE.into()))?;
     let linear = surf.format().sample == SampleType::F32;
     Ok(relit_surface(surf, area, |px, band| light.apply(px, band, (canvas.width(), canvas.height()), linear)))
 }
@@ -248,7 +252,7 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
     // The schema refuses any other word than none and ai.
     let finish = p.get("finish").and_then(Value::as_str) == Some("ai");
     // First, so that a yes given for this run is gone even when something else stops it.
-    let finisher = finish.then(finisher).transpose()?;
+    let finisher = finish.then(|| finisher(p["removeDots"] == true)).transpose()?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id = crate::commands::layer_param(s, p)?;
     if d.doc.layer(id).is_some_and(|l| matches!(l.content, LayerContent::Smart(_))) {
@@ -277,16 +281,20 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-/// The AI finish, ready to run: it holds the person's yes to this one send.
+/// The AI finish, ready to run.
 #[cfg(not(target_arch = "wasm32"))]
-struct Finisher(craft_ai_core::ConsentLedger);
+struct Finisher {
+    /// The person's yes to this one send.
+    allowed: craft_ai_core::ConsentLedger,
+    without_dots: bool,
+}
 
 /// `Err` saying why the AI finish can't run, before anything starts.
 #[cfg(not(target_arch = "wasm32"))]
-fn finisher() -> Result<Finisher> {
+fn finisher(without_dots: bool) -> Result<Finisher> {
     let allowed = relight_ai::take_allowed();
     relight_ai::ready(&allowed).map_err(bad)?;
-    Ok(Finisher(allowed))
+    Ok(Finisher { allowed, without_dots })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -299,7 +307,8 @@ impl Finisher {
         keep: f32,
         scene: impl FnOnce(&[[f32; 4]], (usize, usize), bool) -> Result<Arc<Scene>>,
     ) -> Result<Surface> {
-        finish_surface(surf, canvas, lamps, keep, scene, |photo, sketch| relight_ai::relight(photo, sketch, lamps, &self.0))
+        let dots = self.without_dots;
+        finish_surface(surf, canvas, lamps, keep, dots, scene, |photo, sketch| relight_ai::relight(photo, sketch, lamps, dots, &self.allowed))
     }
 }
 
@@ -308,7 +317,7 @@ impl Finisher {
 enum Finisher {}
 
 #[cfg(target_arch = "wasm32")]
-fn finisher() -> Result<Finisher> {
+fn finisher(_: bool) -> Result<Finisher> {
     Err(bad("the AI finish needs the desktop app".into()))
 }
 
@@ -373,7 +382,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Place Lamps…",
         menu: &["Filter", "Render"],
         shortcut: None,
-        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":0.01..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"layer":id?,"lights":json,"finish":"none|ai"="none"} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused)"##,
+        params: r##"{"x":-0.5..1.5=0.3,"y":-0.5..1.5=0.25,"height":0.01..2=0.5,"color":color=#ffffff,"intensity":0..100=50,"diffusion":0..100=20,"ambient":0..100=30,"layer":id?,"lights":json,"finish":"none|ai"="none","removeDots":bool=false} (x, y: where the lamp stands, as fractions of the canvas, also outside it; height: 0.3 is level with the nearest thing, less is farther back, more is nearer the camera; diffusion: how soft its shadows are; ambient: how much of the photo's own light stays; lights: 1 to 3 lamps with the same names in place of the single one; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up; finish ai: the light of a picture by the model chosen for the shared AI finish tool, desktop only, which goes by the lamps; a model that isn't on this computer runs only after the person agrees in the Place Lamps dialog, so a script or an action is refused; removeDots: with finish ai, also takes away small bright reflections of the old lamps, for shiny things: fine bright patterns can be redrawn)"##,
         enabled,
         run: place_lamps,
         journal: true,
