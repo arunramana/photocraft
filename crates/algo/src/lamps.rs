@@ -5,7 +5,7 @@
 //! the light already in the photo. It needs only the photo, so a live preview keeps it while a lamp
 //! moves. [`Scene::light`] then works out the new light, and [`Light::apply`] multiplies the photo by
 //! it: nothing is ever drawn, so no shape or texture can change. [`Scene::glow`] is apart from that:
-//! it shows the lamps themselves.
+//! it shows the lamps themselves, and [`Scene::mist`] the air they light.
 //!
 //! The scene is measured on a reduced copy of the photo. [`Light`] is kept as a straight-line fit of
 //! the light against the photo's brightness around each pixel (a guided filter), so on the
@@ -21,6 +21,8 @@ use crate::surface_blend::quantile;
 
 mod glow;
 pub use glow::Glow;
+mod mist;
+pub use mist::Mist;
 
 /// How far away the farthest surface is. A depth map gives the order of things, not their distance.
 const FAR: f32 = 2.9;
@@ -265,35 +267,39 @@ impl Scene {
         })
     }
 
+    /// Whether something is in the way from `from`, along `to`, of a lamp at `at`, looked for at the
+    /// fractions `steps` of the way.
+    fn blocked(&self, at: [f32; 3], from: [f32; 3], to: [f32; 3], steps: &[f32]) -> bool {
+        let (w, h) = (self.w, self.h);
+        let focal = FOCAL * w.max(h) as f32;
+        for &t in steps {
+            let p = [from[0] + t * to[0], from[1] + t * to[1], from[2] + t * to[2]];
+            if p[2] < 0.25 {
+                return false;
+            }
+            let (x, y) = (p[0] * focal / p[2] + w as f32 / 2.0, p[1] * focal / p[2] + h as f32 / 2.0);
+            if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
+                return false;
+            }
+            let i = y as usize * w + x as usize;
+            let behind = p[2] - self.solid[i];
+            if behind > 0.006 + 0.02 * t && behind < THICK {
+                let to_lamp = sub(at, self.place[i].map(|c| c * self.solid[i] / self.place[i][2]));
+                if behind < OPEN * dot(to_lamp, to_lamp).sqrt() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// How much of a lamp of size `size` at `at` each surface sees, 0 to 1, by walking from the
     /// surface to points on the lamp and looking for something in the way.
     fn seen(&self, at: [f32; 3], size: f32, lit: &[f32]) -> Vec<f32> {
         let (w, h) = (self.w, self.h);
-        let focal = FOCAL * w.max(h) as f32;
         // Steps close together near the surface, where a shadow meets what casts it.
         let order = DITHER.map(|d| (d + 0.5) / 16.0);
         let steps = order.map(|o| std::array::from_fn::<f32, STEPS, _>(|k| ((k as f32 + o + 0.3) / STEPS as f32).powf(1.6)));
-        let blocked = |from: [f32; 3], to: [f32; 3], steps: &[f32]| {
-            for &t in steps {
-                let p = [from[0] + t * to[0], from[1] + t * to[1], from[2] + t * to[2]];
-                if p[2] < 0.25 {
-                    return false;
-                }
-                let (x, y) = (p[0] * focal / p[2] + w as f32 / 2.0, p[1] * focal / p[2] + h as f32 / 2.0);
-                if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
-                    return false;
-                }
-                let i = y as usize * w + x as usize;
-                let behind = p[2] - self.solid[i];
-                if behind > 0.006 + 0.02 * t && behind < THICK {
-                    let to_lamp = sub(at, self.place[i].map(|c| c * self.solid[i] / self.place[i][2]));
-                    if behind < OPEN * dot(to_lamp, to_lamp).sqrt() {
-                        return true;
-                    }
-                }
-            }
-            false
-        };
         let mut seen = vec![1.0f32; w * h];
         par_rows(&mut seen, w, 1, |y, row| {
             for (x, v) in row.iter_mut().enumerate() {
@@ -309,7 +315,7 @@ impl Scene {
                     let (turn, out) = (2.399_963 * (*ray as f32 + order), size * ((*ray as f32 + 0.5) / RAYS as f32).sqrt());
                     let (sin, cos) = (turn + std::f32::consts::TAU * order).sin_cos();
                     let to = sub([at[0] + out * cos, at[1] + out * sin, at[2]], from);
-                    blocked(from, to, steps)
+                    self.blocked(at, from, to, steps)
                 });
                 *v = 1.0 - hits.count() as f32 / RAYS as f32;
             }
