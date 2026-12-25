@@ -62,6 +62,20 @@ fn a_post_casts_a_shadow_on_the_wall_away_from_the_lamp() {
 }
 
 #[test]
+fn a_lamp_put_on_a_thing_stands_in_front_of_it_and_no_nearer_than_it_needs_to() {
+    let (w, h) = (W / 2, H / 2);
+    let depth: Vec<f32> = (0..w * h).map(|i| post((i % w) as f32 * 2.0 + 1.0, 0.0)).collect();
+    let scene = Scene::from_depth(&vec![[0.5, 0.5, 0.5, 1.0]; w * h], &depth, w, h, false).unwrap();
+    let away = |x: f32| scene.stand(&Lamp { height: scene.height_at(x, 0.5), ..lamp(x, 0.5) })[2];
+    let surface = |x: usize| scene.place[h / 2 * w + x][2];
+    assert!(away(0.5) < surface(w / 2), "before the post");
+    assert!(away(0.2) < surface(w / 5) && away(0.2) > surface(w / 2), "before the wall, behind the post");
+    for (x, y) in [(-0.5, 1.5), (f32::NAN, f32::INFINITY)] {
+        assert!(scene.height_at(x, y).is_finite());
+    }
+}
+
+#[test]
 fn a_lamp_moved_through_a_post_never_goes_out() {
     // From in front of the post, through it, to halfway to the wall: the wall beside it stays lit.
     let beside = |height: f32| around(&lit(post, &[Lamp { height, ..lamp(0.5, 0.5) }]), 215, 100);

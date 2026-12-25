@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::PhotocraftApp;
 use crate::canvas::testing::{clear_of_dialogs, move_to, press, release, shown};
-use crate::dialogs::lamp_drag::{lamp, lamp_is_shown};
+use crate::dialogs::lamp_drag::{lamp, lamp_is_shown, place, put};
 
 /// Asserts that the open dialog's lamp stands within a pixel of `to`.
 #[track_caller]
@@ -37,6 +37,21 @@ fn a_press_on_the_canvas_places_the_lamp_and_a_drag_carries_it() {
 
     let open = app.framework.dialogs.get::<HostedParamDialog>().and_then(|d| d.key().map(str::to_owned));
     assert_eq!(open.as_deref(), Some(PLACE_LAMPS), "dragging keeps the dialog open");
+}
+
+#[test]
+fn a_press_sets_how_far_away_the_lamp_stands_and_a_drag_keeps_it() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
+    crate::filter_dialog::open(&mut app, PLACE_LAMPS).unwrap();
+    let height = |app: &PhotocraftApp| app.framework.dialogs.get::<HostedParamDialog>().unwrap().fields().number("height");
+    let start = height(&app);
+    // As a press does once the preview has measured the photo, which takes a depth model.
+    assert!(put(&mut app, [40.0, 40.0], Some(-0.05)));
+    assert_eq!(height(&app), Some(-0.05));
+    assert!(place(&mut app, [70.0, 90.0]));
+    assert_eq!(height(&app), Some(-0.05), "a drag");
+    assert_ne!(start, Some(-0.05));
 }
 
 #[test]
