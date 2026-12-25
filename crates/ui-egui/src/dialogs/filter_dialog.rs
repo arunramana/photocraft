@@ -969,6 +969,11 @@ fn builder(
         if !cfg!(target_arch = "wasm32") && offers_profile_load(&key) {
             dialog = dialog.extra_buttons(vec![("load".to_owned(), FooterButton::new(tl!("Load…").to_string(), DialogRole::Other).stays_open(true))]);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if key == photocraft_engine::lamp_cmds::PLACE_LAMPS {
+            let button = FooterButton::new(tl!("Finish with AI…").to_string(), DialogRole::Other).stays_open(true);
+            dialog = dialog.extra_buttons(vec![(super::lamp_finish_ui::BUTTON.to_owned(), button)]);
+        }
         dialog
     }
 }
