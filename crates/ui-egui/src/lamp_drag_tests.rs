@@ -2,14 +2,14 @@
 //! dialog's fields, a drag carries it along, and one off the image stops at the farthest place a lamp may stand.
 
 use craft::ui::dialog::StackDialog as _;
-use craft::ui::patterns::form_dialogs::HostedParamDialog;
+use craft::ui::patterns::form_dialogs::{FieldValue, HostedParamDialog};
 use egui_kittest::kittest::Queryable;
 use photocraft_engine::lamp_cmds::PLACE_LAMPS;
 use serde_json::json;
 
 use crate::PhotocraftApp;
 use crate::canvas::testing::{clear_of_dialogs, move_to, press, release, shown};
-use crate::dialogs::lamp_drag::lamp;
+use crate::dialogs::lamp_drag::{lamp, lamp_is_shown};
 
 /// Asserts that the open dialog's lamp stands within a pixel of `to`.
 #[track_caller]
@@ -46,6 +46,16 @@ fn a_lamp_stands_at_most_half_the_canvas_outside_it() {
     crate::filter_dialog::open(&mut app, PLACE_LAMPS).unwrap();
     assert!(crate::dialogs::lamp_drag::place(&mut app, [-900.0, 900.0]));
     assert_stands_at(&app, [-200.0, 450.0], "far off the image");
+}
+
+#[test]
+fn the_photo_shows_the_lamp_itself_once_show_lamp_is_ticked() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
+    let id = crate::filter_dialog::open(&mut app, PLACE_LAMPS).unwrap();
+    assert!(!lamp_is_shown(&app), "off when the dialog opens");
+    app.framework.dialogs.get_mut_by_id::<HostedParamDialog>(id).unwrap().set_field("showLamp", FieldValue::Bool(true));
+    assert!(lamp_is_shown(&app));
 }
 
 #[test]

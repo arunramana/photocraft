@@ -2,7 +2,8 @@
 //! larger than the copy its shape is measured on, one lamp reads the same given by itself or in a
 //! list, an empty or a transparent place stays so, lamps outside their ranges are refused, and so
 //! are a smart object and an app with no depth model set up, in words and changing nothing. The AI
-//! finish keeps the light of the model's picture and nothing else, and needs a yes for each run.
+//! finish keeps the light of the model's picture and nothing else, and needs a yes for each run. The
+//! lamp itself is seen only when asked for, and never in what the model gets.
 
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +12,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 
-use super::{ANOTHER_PICTURE, PLACE_LAMPS, SKETCH_SIDE, finish_surface, finisher, lamps, light_surface, scene_of};
+use super::{ANOTHER_PICTURE, Lighting, PLACE_LAMPS, SKETCH_SIDE, finish_surface, finisher, lamps, light_surface, scene_of};
 use crate::{Result, Session};
 
 /// A new document of one grey layer, transparent in its top `clear` rows.
@@ -48,7 +49,7 @@ fn wall(px: &[[f32; 4]], (w, h): (usize, usize), linear: bool) -> Result<Arc<Sce
 
 /// The active layer of `s` lit by the lamps of `params`, on a wall.
 fn lit(s: &Session, params: &Value) -> Surface {
-    light_surface(&active_surface(s), s.active().unwrap().doc.bounds(), &lamps(params).unwrap(), 0.3, wall).unwrap()
+    light_surface(&active_surface(s), s.active().unwrap().doc.bounds(), &Lighting::read(params).unwrap(), wall).unwrap()
 }
 
 fn mean(surface: &Surface, r: Rect) -> f32 {
@@ -88,7 +89,7 @@ fn what_is_transparent_stays_transparent() {
     assert!(pixels(&out, Rect::new(0, 20, 96, 64)).iter().all(|p| p[3] == 1.0));
     let empty = grey(96, 64, 64);
     let never = |_: &[[f32; 4]], _: (usize, usize), _: bool| -> Result<Arc<Scene>> { panic!("an empty layer has no shape to measure") };
-    let out = light_surface(&active_surface(&empty), empty.active().unwrap().doc.bounds(), &lamps(&json!({})).unwrap(), 0.3, never).unwrap();
+    let out = light_surface(&active_surface(&empty), empty.active().unwrap().doc.bounds(), &Lighting::read(&json!({})).unwrap(), never).unwrap();
     assert!(out.content_bounds().is_empty());
 }
 
@@ -97,7 +98,7 @@ fn lamps_outside_their_ranges_are_refused() {
     for bad in [
         json!({"x": 2}),
         json!({"y": -1}),
-        json!({"height": 0}),
+        json!({"height": -0.5}),
         json!({"intensity": 101}),
         json!({"diffusion": "soft"}),
         json!({"color": "warm"}),
@@ -172,9 +173,9 @@ fn textured(w: i32, h: i32) -> Session {
 fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
     let s = textured(1600, 800);
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
-    let lamp = lamps(&json!({"x": 0.1, "y": 0.5})).unwrap();
+    let lamp = Lighting::read(&json!({"x": 0.1, "y": 0.5})).unwrap();
     let mut asked = None;
-    let out = finish_surface(&surf, canvas, &lamp, 0.3, false, wall, |photo, sketch| {
+    let out = finish_surface(&surf, canvas, &lamp, false, wall, |photo, sketch| {
         asked = Some((photo.1, sketch.1));
         // The photo, darker towards the right.
         let w = photo.1.0;
@@ -185,6 +186,34 @@ fn the_ai_finish_keeps_only_the_light_of_the_models_picture() {
     assert_eq!(asked, Some(((1280, 640), (SKETCH_SIDE as usize, 192))), "the photo is reduced, the sketch more so");
     let ratio = |x: i32| mean(&out, Rect::new(x, 200, x + 100, 600)) / mean(&surf, Rect::new(x, 200, x + 100, 600));
     assert!((ratio(150) - 0.92).abs() < 0.05 && (ratio(1350) - 0.475).abs() < 0.05, "{} and {}", ratio(150), ratio(1350));
+}
+
+#[test]
+fn the_lamp_itself_is_seen_only_when_asked_for() {
+    let s = grey(400, 300, 0);
+    let bulb = Rect::new(199, 149, 201, 151);
+    let at = |params: Value| mean(&lit(&s, &params), bulb);
+    let hidden = at(json!({"x": 0.5, "y": 0.5, "height": 0.4}));
+    let seen = at(json!({"x": 0.5, "y": 0.5, "height": 0.4, "showLamp": true}));
+    assert!(seen > hidden + 0.1, "{seen} against {hidden}");
+}
+
+#[test]
+fn the_model_gets_no_lamp_to_copy_and_the_result_shows_it() {
+    let s = textured(640, 320);
+    let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
+    let finished = |show: bool| {
+        let lamp = Lighting::read(&json!({"x": 0.5, "y": 0.5, "height": 0.4, "showLamp": show})).unwrap();
+        let mut sketch = Vec::new();
+        let out = finish_surface(&surf, canvas, &lamp, false, wall, |photo, drawn| {
+            sketch.clone_from(&drawn.0);
+            Ok((photo.0.clone(), photo.1))
+        });
+        (sketch, mean(&out.unwrap(), Rect::new(319, 159, 321, 161)))
+    };
+    let ((plain, hidden), (sent, seen)) = (finished(false), finished(true));
+    assert!(sent == plain, "the same sketch either way");
+    assert!(seen > hidden + 0.1, "{seen} against {hidden}");
 }
 
 #[test]
@@ -199,10 +228,10 @@ fn reflections_the_model_left_out_go_only_when_asked_for() {
     })
     .unwrap();
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
-    let lamp = lamps(&json!({})).unwrap();
+    let lamp = Lighting::read(&json!({})).unwrap();
     let lit = |without_dots| {
         let picture = pixels(&clean, canvas);
-        let out = finish_surface(&surf, canvas, &lamp, 0.3, without_dots, wall, |_, _| Ok((picture, (640, 320)))).unwrap();
+        let out = finish_surface(&surf, canvas, &lamp, without_dots, wall, |_, _| Ok((picture, (640, 320)))).unwrap();
         mean(&out, dot)
     };
     assert!(lit(false) > mean(&clean, dot) + 0.15, "the dot stays: {}", lit(false));
@@ -213,9 +242,9 @@ fn reflections_the_model_left_out_go_only_when_asked_for() {
 fn a_different_picture_or_a_failed_model_changes_nothing() {
     let s = textured(640, 320);
     let (surf, canvas) = (active_surface(&s), s.active().unwrap().doc.bounds());
-    let lamp = lamps(&json!({})).unwrap();
+    let lamp = Lighting::read(&json!({})).unwrap();
     let run = |model: &dyn Fn(&super::Picture) -> std::result::Result<super::Picture, String>| {
-        finish_surface(&surf, canvas, &lamp, 0.3, false, wall, |photo, _| model(photo)).unwrap_err().to_string()
+        finish_surface(&surf, canvas, &lamp, false, wall, |photo, _| model(photo)).unwrap_err().to_string()
     };
     let stripes =
         |(px, size): &super::Picture| ((0..px.len()).map(|i| if (i / size.0 + i % size.0) / 25 % 2 == 0 { [0.9; 4] } else { [0.1; 4] }).collect(), *size);
