@@ -62,3 +62,12 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 - Its **Finish with AI…** button lights the photo with the model the person chose for the shared AI finish tool. The words describe what it does and are not a feature name; "AI finish" is that tool's name in Set up AI. Its tick box **Remove Old Light Dots (With AI)** says what it does in the same way, and so does **Show Lamp**, which makes the lamp itself seen in the photo. **Mist**, a slider, is the plain word for what it adds.
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Paint on Surfaces
+
+**Paint on Surfaces** (`paint.onSurfaces`) is a brush stroke that lies on the things in a photo. Checked on 2026-12-26 by web search only:
+
+- "Paint on Surfaces" was not found as another product's feature name.
+- It says what the stroke does in plain words, beside Blend Into Surface, which does the same for a layer such as text.
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.

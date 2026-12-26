@@ -139,6 +139,7 @@ mod perspective_crop_refuse_tests;
 #[cfg(test)]
 mod perspective_crop_vector_layers_tests;
 pub mod photo_cmds;
+pub mod photo_surfaces;
 pub mod plugin_cmds;
 pub mod preset_import_cmds;
 pub mod print_cmds;
