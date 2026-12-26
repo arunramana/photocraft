@@ -39,6 +39,7 @@ pub mod dff;
 pub mod direct;
 mod distort;
 mod distort2;
+pub mod drape;
 pub mod erase;
 pub mod exif;
 pub mod faces;
