@@ -18,6 +18,9 @@
 
 use crate::photo_util::par_rows;
 
+mod behind;
+pub use behind::light_on;
+
 /// How far to each side three things are measured, as fractions of the longer side: folds, the way a
 /// whole tip faces, and the shape that folds lie on.
 const FOLDS: f64 = 9.0 / 1024.0;
@@ -47,6 +50,8 @@ pub struct Drape {
     h: usize,
     /// The camera's focal length, in pixels.
     focal: f64,
+    /// How deep folds count.
+    folds: f64,
     /// How far away each pixel is, along the camera's axis.
     distance: Vec<f64>,
     /// The way the surface at each pixel faces, towards the camera, at length 1: on the whole, and with
@@ -75,7 +80,11 @@ impl Drape {
             return None;
         }
         let distance: Vec<f64> = distance.iter().map(|&v| f64::from(if real(v) { v } else { far })).collect();
-        let (focal, folds) = (f64::from(focal), f64::from(folds));
+        Some(Drape::measured(distance, w, h, f64::from(focal), f64::from(folds)))
+    }
+
+    /// The surfaces at these distances, with the way each spot faces measured from them.
+    fn measured(distance: Vec<f64>, w: usize, h: usize, focal: f64, folds: f64) -> Drape {
         // Along a flat surface 1 / distance changes evenly across a photo, so that is what is fitted.
         let nearness: Vec<f64> = distance.iter().map(|d| 1.0 / d).collect();
         let reach = |share: f64| ((share * w.max(h) as f64).round() as usize).max(2);
@@ -92,7 +101,7 @@ impl Drape {
                 *facing = [tilt, folded].map(|way| unit(way).map(|v| -v as f32));
             }
         });
-        Some(Drape { w, h, focal, distance, facing })
+        Drape { w, h, focal, folds, distance, facing }
     }
 
     /// The way the surface at (`x`, `y`) faces on the whole, towards the camera, at length 1. Outside the photo, as at
