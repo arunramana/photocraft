@@ -123,3 +123,61 @@ fn numbers_that_make_no_sense_give_no_tip_or_count_as_far_away() {
         assert!(drape.tip(x, 1.0, radius, 0.0, None).is_some_and(|tip| tip.edge().iter().flatten().all(|v| v.is_finite())));
     }
 }
+
+/// The same view with a post in front of columns `from` to `to`, blurred at its edges as in a depth map, and
+/// which pixels still show the surface.
+fn with_post(bare: &Drape, from: usize, to: usize) -> (Drape, Vec<bool>) {
+    let near = |i: usize| {
+        let out = (from as f64 - (i % W) as f64).max((i % W) as f64 - to as f64);
+        1.0 / 3.0 + (2.0 / 3.0) * (out / 4.0).clamp(0.0, 1.0)
+    };
+    let distance: Vec<f32> = bare.distance.iter().enumerate().map(|(i, d)| (d * near(i)) as f32).collect();
+    (Drape::new(&distance, W, H, FOCAL, 1.0).unwrap(), (0..W * H).map(|i| i % W < from || i % W > to).collect())
+}
+
+#[test]
+fn a_tip_passes_behind_a_post_as_if_it_were_not_there() {
+    for (bare, off_by) in [(wall(0.8), 0.5), (tube(), 3.0)] {
+        let (covered, open) = with_post(&bare, 190, 215);
+        let found = covered.uncovered(&open, 150.0, 150.0).unwrap();
+        let off = |drape: &Drape, x: f64| {
+            let (a, b) = (drape.tip(x, 150.0, 0.3, 0.0, None).unwrap(), bare.tip(x, 150.0, 0.3, 0.0, None).unwrap());
+            a.edge().iter().zip(b.edge()).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0, f64::max)
+        };
+        for x in [160.0, 185.0, 200.0, 230.0] {
+            assert!(off(&found, x) < off_by, "{} off at {x}", off(&found, x));
+        }
+        assert!(off(&covered, 200.0) > 10.0, "on the post itself the tip looks much smaller");
+    }
+}
+
+#[test]
+fn a_surface_with_nothing_in_front_or_nothing_in_sight_stays_as_it_is() {
+    let bare = tube();
+    assert_eq!(bare.uncovered(&vec![true; W * H], 200.0, 150.0).as_ref(), Some(&bare));
+    assert_eq!(bare.uncovered(&vec![false; W * H], 200.0, 150.0).as_ref(), Some(&bare));
+    assert!(bare.uncovered(&[true], 200.0, 150.0).is_none(), "not one value per pixel");
+}
+
+#[test]
+fn a_shadow_darkens_paint_as_much_as_the_wall_and_other_things_do_not_count() {
+    let (scene, _) = with_post(&wall(0.0), 300, 399);
+    let surface = scene.flat_piece(100.0, 150.0);
+    // The wall is grey with a shadow on its left fifth, and the post is bright white.
+    let brightness: Vec<f32> = (0..W * H)
+        .map(|i| {
+            if i % W < 60 {
+                0.1
+            } else if i % W < 296 {
+                0.4
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let light = light_on(&brightness, &surface);
+    assert!((light[200] - 1.0).abs() < 1e-3, "the lit wall is fully lit, however bright the post is");
+    assert!((light[20] - 0.25).abs() < 1e-3, "the shadow keeps its strength");
+    let junk = light_on(&[f32::NAN, -1.0, f32::INFINITY, 0.0], &[true; 4]);
+    assert!(junk.iter().all(|v| v.is_finite()));
+}
