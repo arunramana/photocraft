@@ -40,6 +40,7 @@ pub mod selection_brush_cmds;
 #[cfg(test)]
 mod selection_brush_cmds_tests;
 pub mod stamp_cmds;
+pub mod surface_paint_cmds;
 pub mod table;
 
 /// [`has_paintable`], or an 8-bit Multichannel document whose image lives in its ink channels: the

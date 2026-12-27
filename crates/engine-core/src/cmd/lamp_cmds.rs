@@ -203,15 +203,15 @@ fn height_in(kept: &Measured, layer: (DocId, LayerId), x: f32, y: f32) -> Option
 }
 
 /// A copy of an image, at most as large as asked.
-struct Reduced {
+pub(super) struct Reduced {
     /// Straight RGBA.
-    px: Vec<[f32; 4]>,
-    size: (usize, usize),
-    linear: bool,
+    pub(super) px: Vec<[f32; 4]>,
+    pub(super) size: (usize, usize),
+    pub(super) linear: bool,
 }
 
 /// `surf`, a layer of an image that fills `canvas`, reduced so the image's longer side is at most `side`.
-fn reduced(surf: &Surface, canvas: Rect, side: u32) -> Reduced {
+pub(super) fn reduced(surf: &Surface, canvas: Rect, side: u32) -> Reduced {
     let (w, h) = (canvas.width(), canvas.height());
     let zoom = (f64::from(side) / f64::from(w.max(h).max(1))).min(1.0);
     let small = Rect::new(0, 0, (f64::from(w) * zoom).round().max(1.0) as i32, (f64::from(h) * zoom).round().max(1.0) as i32);
@@ -428,13 +428,13 @@ pub fn has_depth_model() -> bool {
 
 /// The depth of the image `px` (`w` × `h`), which the model takes sRGB-encoded.
 #[cfg(not(target_arch = "wasm32"))]
-fn ai_depth(px: &[[f32; 4]], w: usize, h: usize, linear: bool) -> Result<Vec<f32>> {
+pub(super) fn ai_depth(px: &[[f32; 4]], w: usize, h: usize, linear: bool) -> Result<Vec<f32>> {
     let encoded = linear.then(|| encoded(px));
     crate::cmd::depth_ai::depth(encoded.as_deref().unwrap_or(px), w, h).map_err(EngineError::Other)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn ai_depth(_: &[[f32; 4]], _: usize, _: usize, _: bool) -> Result<Vec<f32>> {
+pub(super) fn ai_depth(_: &[[f32; 4]], _: usize, _: usize, _: bool) -> Result<Vec<f32>> {
     ai_ready().map(|_| Vec::new())
 }
 
