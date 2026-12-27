@@ -730,6 +730,8 @@ pub struct PhotocraftApp {
     /// The pixel cell of the Pencil, or the Eraser in Pencil or Block mode, when this pass's cursor hides the pointer
     /// for it: the canvas shows it in the pointer's place (`brush_feedback::show_tip_cell`).
     pub(crate) tip_cell: Option<tools::brush_feedback::TipCellOutline>,
+    /// The Brush's On Surfaces switch (`surface_brush`).
+    pub(crate) surface_brush: tools::surface_brush::SurfaceBrush,
     /// What the brush ring last read under the pointer and the look it gave, and the read still running
     /// (`brush_cursor::ring_tone`).
     pub(crate) ring_backdrop: brush_cursor::RingBackdrop,

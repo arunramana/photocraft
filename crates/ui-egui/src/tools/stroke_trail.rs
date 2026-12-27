@@ -146,6 +146,20 @@ impl Trail {
         self.fed = points.len();
     }
 
+    /// Stamp `covered`, how much of each pixel of `area` is painted, which brings the trail up to the first `fed`
+    /// drag points.
+    pub(crate) fn feed_covered(&mut self, area: photocraft_geom::Rect, covered: &[f32], fed: usize) {
+        let [x0, y0, x1, y1] = [area.x0, area.y0, area.x1, area.y1].map(f64::from);
+        // What is stamped so far stays under it.
+        self.mask.begin_stroke();
+        self.mask.restamp(Rect::new(x0, y0, x1, y1), |p| {
+            let inside = p.x >= x0 && p.y >= y0 && p.x < x1 && p.y < y1;
+            let at = || (p.y - y0) as usize * area.width() as usize + (p.x - x0) as usize;
+            inside.then(|| covered.get(at()).copied()).flatten().unwrap_or(0.0)
+        });
+        self.fed = fed;
+    }
+
     /// Show the coverage the brush's own dabs leave along the drag, as the stroke commit renders
     /// it (`photocraft_paint::retouch::stroke_coverage`): soft edges for a soft brush, the size and
     /// shape each dab takes from pen pressure and dynamics. `brush` is asked for once, on the first
@@ -317,9 +331,18 @@ pub(crate) fn feed(app: &mut PhotocraftApp, tool: Tool, points: &[[f64; 3]]) {
     if tool == Tool::SpotHealing {
         brush.smoothing.enabled = false;
     }
+    let on_surfaces = crate::tools::surface_brush::on(app, tool);
+    let fed = app.trail.as_ref().map_or(0, |trail| trail.fed);
+    let covered = if on_surfaces && fed < points.len() { crate::tools::surface_brush::covered(app, points, fed) } else { None };
     let trail = app.trail.get_or_insert_with(|| Trail::new(&mut app.texture_serials, size).toned(tone_of(tool)));
     if tool == Tool::QuickSelection {
         trail.feed(points, brush.size);
+        return;
+    }
+    if on_surfaces {
+        if let Some((area, covered)) = covered {
+            trail.feed_covered(area, &covered, points.len());
+        }
         return;
     }
     let entry = json!({"size": brush.size, "hardness": brush.hardness * 100.0, "spacing": brush.spacing * 100.0});

@@ -20,11 +20,14 @@ use serde_json::{Value, json};
 
 use super::brush_cmds::{parse_points, resolve_brush};
 use crate::commands::CommandSpec;
-use crate::photo_surfaces::{PhotoSurfaces, Shape, measured};
+use crate::photo_surfaces::{PhotoSurfaces, Shape, last, measured, ready};
 use crate::pixel_fill::{Blend, Source, blend_into};
 use crate::{EngineError, Result, Session};
 
 pub const ON_SURFACES: &str = "paint.onSurfaces";
+/// How deep folds count, and how far the scene reaches back, unless the person says otherwise.
+const BENDS: f32 = 100.0;
+pub const DEPTH: f32 = 50.0;
 const LABEL: &str = "Paint on Surfaces";
 /// The next tip lies this share of the narrowest half of the last one further.
 const PITCH: f64 = 0.25;
@@ -57,14 +60,15 @@ fn enabled(s: &Session) -> std::result::Result<(), String> {
 }
 
 fn paint_on_surfaces(s: &mut Session, p: &Value) -> Result<Value> {
-    paint_with(s, p, measured)
+    let doc = s.active().ok_or(EngineError::NoDocument)?.doc.id;
+    paint_with(s, p, |layer, photo, canvas, shape| measured((doc, layer), photo, canvas, shape))
 }
 
 /// [`paint_on_surfaces`], where `measure` finds the surfaces of the photo.
-fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(&Surface, Rect, Shape) -> Result<Arc<PhotoSurfaces>>) -> Result<Value> {
+fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface, Rect, Shape) -> Result<Arc<PhotoSurfaces>>) -> Result<Value> {
     let points = parse_points(p, ON_SURFACES)?;
     let brush = resolve_brush(s, p, ON_SURFACES)?;
-    let shape = Shape { depth: percent(p, "depth", 50.0, 100.0)?, bends: percent(p, "bends", 100.0, 200.0)? };
+    let shape = Shape { depth: percent(p, "depth", DEPTH, 100.0)?, bends: percent(p, "bends", BENDS, 200.0)? };
     let shadows = p.get("shadows").and_then(Value::as_bool).unwrap_or(true);
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let photo = photo(doc).ok_or_else(|| bad("there is no photo: a visible pixel layer"))?;
@@ -78,7 +82,7 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(&Surface, Rect, S
         *id != photo_id && !locks.pixels && doc.layer(*id).is_some_and(|l| l.visible && matches!(l.content, LayerContent::Raster(_)))
     };
     let target = asked.filter(paintable);
-    let surfaces = measure(photo.surface().ok_or(EngineError::NoLayer(photo_id))?, canvas, shape)?;
+    let surfaces = measure(photo_id, photo.surface().ok_or(EngineError::NoLayer(photo_id))?, canvas, shape)?;
     let stroke = Stroke::lay(&surfaces, &points, &brush, doc.selection.as_ref(), canvas, shadows)?;
     let linear = doc.depth == SampleType::F32;
     let format = doc.pixel_format();
@@ -99,6 +103,60 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(&Surface, Rect, S
     let r = stroke.area;
     s.hint_damage(r);
     Ok(json!({ "layer": layer.0, "newLayer": target.is_none(), "damage": [r.x0, r.y0, r.width(), r.height()] }))
+}
+
+/// The brush over a photo that is already measured: how its tip lies there, before anything is painted.
+pub struct SurfaceTip(Arc<PhotoSurfaces>);
+
+impl SurfaceTip {
+    /// `None` until the photo of the active document is measured at this `depth`. It never waits for that.
+    #[must_use]
+    pub fn ready(s: &Session, depth: f32) -> Option<SurfaceTip> {
+        let doc = &s.active()?.doc;
+        last((doc.id, photo(doc)?.id), Shape { depth, bends: BENDS }).map(SurfaceTip)
+    }
+
+    /// The outline of a tip of `size` at `at`, for a stroke that began at `start`.
+    #[must_use]
+    pub fn outline(&self, start: [f64; 2], at: [f64; 2], size: f32) -> Option<Vec<(f32, f32)>> {
+        self.tip(self.radius(start, size), at[0], at[1])?.rings.pop()
+    }
+
+    /// The pixels of `canvas` that tips of `size` along `points` cover, and how much of each, for a stroke
+    /// that began at `start`.
+    #[must_use]
+    pub fn covered(&self, start: [f64; 2], points: &[[f64; 2]], size: f32, canvas: Rect) -> (Rect, Vec<f32>) {
+        let radius = self.radius(start, size);
+        let points: Vec<StrokePoint> = points.iter().map(|p| StrokePoint::without_pressure(p[0], p[1])).collect();
+        let tips = tips_along(&points, |x, y| self.tip(radius, x, y));
+        let area = around(&tips, canvas);
+        (area, covered(&tips, area))
+    }
+
+    fn radius(&self, start: [f64; 2], size: f32) -> f64 {
+        let zoom = self.0.zoom;
+        self.0.radius(f64::from(size) * 0.5 * zoom, start[0] * zoom, start[1] * zoom)
+    }
+
+    fn tip(&self, radius: f64, x: f64, y: f64) -> Option<Outline> {
+        let zoom = self.0.zoom;
+        Some(Outline::of(&self.0.drape.tip(x * zoom, y * zoom, radius, 0.0, None)?, [x, y], 1.0, zoom))
+    }
+}
+
+/// The work that measures the photo of the active document, to be done on another thread. After it
+/// [`SurfaceTip::ready`] has the tip and a stroke starts at once.
+///
+/// # Errors
+/// The sentence to show: there is no photo, or no depth model is ready.
+pub fn measuring(s: &Session, depth: f32) -> Result<impl FnOnce() -> Result<()> + Send + use<>> {
+    enabled(s).map_err(EngineError::Other)?;
+    ready()?;
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    let photo = photo(doc).ok_or(EngineError::NoDocument)?;
+    let (layer, canvas) = ((doc.id, photo.id), doc.bounds());
+    let surface = photo.surface().ok_or(EngineError::NoLayer(photo.id))?.clone();
+    Ok(move || measured(layer, &surface, canvas, Shape { depth, bends: BENDS }).map(|_| ()))
 }
 
 /// Where a stroke covers the photo.
@@ -125,7 +183,7 @@ impl Stroke {
             Some(Outline::of(&tip, [x, y], f64::from(brush.hardness), on.zoom))
         });
 
-        let area = outlines.iter().fold(Rect::new(0, 0, 0, 0), |area, o| area.union(&o.area(canvas)));
+        let area = around(&outlines, canvas);
         if area.is_empty() {
             return Err(bad("the stroke is outside the canvas"));
         }
@@ -211,6 +269,11 @@ fn tips_along(points: &[StrokePoint], tip: impl Fn(f64, f64) -> Option<Outline>)
         left = at - length;
     }
     tips
+}
+
+/// The whole pixels of `canvas` the tips touch.
+fn around(tips: &[Outline], canvas: Rect) -> Rect {
+    tips.iter().fold(Rect::new(0, 0, 0, 0), |area, tip| area.union(&tip.area(canvas)))
 }
 
 /// How much of each pixel of `area` the tips cover, the most of any one of them.

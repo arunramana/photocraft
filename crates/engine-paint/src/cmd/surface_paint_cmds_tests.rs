@@ -7,7 +7,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 
-use super::{ON_SURFACES, paint_with};
+use super::{ON_SURFACES, SurfaceTip, paint_with};
 use crate::photo_surfaces::PhotoSurfaces;
 use crate::{Result, Session};
 
@@ -32,7 +32,7 @@ fn photo() -> Session {
 
 /// Paints on a scene with the depth `near`, which goes from 0 at the left to 1 at the right.
 fn paint(s: &mut Session, near: impl Fn(f32) -> f32, p: Value) -> Result<Value> {
-    paint_with(s, &p, |surface, canvas, shape| {
+    paint_with(s, &p, |_, surface, canvas, shape| {
         PhotoSurfaces::new(surface, canvas, shape, |_, w, h, _| Ok((0..w * h).map(|i| near((i % w) as f32 / w as f32)).collect())).map(Arc::new)
     })
 }
@@ -125,6 +125,27 @@ fn a_stroke_with_nowhere_to_go_is_refused() {
         paint(&mut s, |_| 0.5, p).unwrap_err();
     }
     assert_eq!(s.active().unwrap().doc.layers.len(), 1, "and leaves no empty layer");
+}
+
+#[test]
+fn the_tip_shown_is_the_one_that_paints() {
+    let mut s = photo();
+    let near = |x: f32| x;
+    paint(&mut s, near, json!({"points": [[60, 40]], "size": 40, "hardness": 1})).unwrap();
+    let canvas = s.active().unwrap().doc.bounds();
+    let surfaces = PhotoSurfaces::new(
+        s.active().unwrap().doc.layers[0].surface().unwrap(),
+        canvas,
+        crate::photo_surfaces::Shape { depth: 50.0, bends: 100.0 },
+        |_, w, h, _| Ok((0..w * h).map(|i| near((i % w) as f32 / w as f32)).collect()),
+    );
+    let tip = SurfaceTip(Arc::new(surfaces.unwrap()));
+    let outline = tip.outline([60.0, 40.0], [60.0, 40.0], 40.0).unwrap();
+    let shown: f32 = photocraft_algo::selection::polygon(&outline, SIZE, true).iter().sum();
+    let trail: f32 = tip.covered([60.0, 40.0], &[[60.0, 40.0]], 40.0, canvas).1.iter().sum();
+    let laid = painted(&s, SIZE);
+    assert!((shown / laid - 1.0).abs() < 0.02, "shown {shown}, painted {laid}");
+    assert!((trail / laid - 1.0).abs() < 0.02, "trail {trail}, painted {laid}");
 }
 
 #[test]

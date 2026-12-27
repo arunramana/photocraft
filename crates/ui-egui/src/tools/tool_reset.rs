@@ -318,7 +318,7 @@ pub fn option_keys(tool: Tool) -> &'static [&'static str] {
         Tool::Crop => reset!(crop),
         Tool::PerspectiveCrop => reset!(perspective_crop, perspective_crop_grid),
         Tool::Eyedropper => reset!(eyedropper),
-        Tool::Brush => reset!(brush_clear),
+        Tool::Brush => reset!(brush_clear, brush_on_surfaces, brush_surface_depth),
         Tool::Pencil => reset!(pencil_auto_erase, pencil_clear),
         Tool::Eraser => reset!(eraser_mode, erase_to_history),
         Tool::Remove => reset!(remove_new_layer, remove_after_each_stroke, remove_overlay_color, remove_overlay_opacity, remove_subtract, remove_generative),

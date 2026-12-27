@@ -8,6 +8,7 @@ use std::hash::Hasher as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photocraft_algo::drape::Drape;
+use photocraft_doc::{DocId, LayerId};
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 
@@ -107,6 +108,8 @@ impl PhotoSurfaces {
 
 /// What was measured last.
 struct Measured {
+    /// Where the photo was seen last.
+    layer: (DocId, LayerId),
     /// The photo and the model its depth is of.
     of: u64,
     near: Vec<f32>,
@@ -116,17 +119,18 @@ struct Measured {
 
 static LAST: Mutex<Option<Measured>> = Mutex::new(None);
 
-/// The surfaces of `photo`, a layer of an image that fills `canvas`, by the chosen depth model.
+/// The surfaces of `photo`, which is `layer` and fills `canvas`, by the chosen depth model.
 ///
 /// # Errors
 /// The sentence to show: no depth model is ready, or it failed.
-pub fn measured(photo: &Surface, canvas: Rect, shape: Shape) -> Result<Arc<PhotoSurfaces>> {
-    kept(&LAST, &reduced(photo, canvas, SIDE), canvas, shape, &ready()?, ai_depth)
+pub fn measured(layer: (DocId, LayerId), photo: &Surface, canvas: Rect, shape: Shape) -> Result<Arc<PhotoSurfaces>> {
+    kept(&LAST, layer, &reduced(photo, canvas, SIDE), canvas, shape, &ready()?, ai_depth)
 }
 
 /// As [`measured`], where `measure` runs the model, only when `last` is of another photo or `model`.
 fn kept(
     last: &Mutex<Option<Measured>>,
+    layer: (DocId, LayerId),
     copy: &Reduced,
     canvas: Rect,
     shape: Shape,
@@ -144,28 +148,41 @@ fn kept(
     let near = match last.take_if(|kept| kept.of == of) {
         Some(kept) if kept.shape == shape => {
             let surfaces = Arc::clone(&kept.surfaces);
-            *last = Some(kept);
+            *last = Some(Measured { layer, ..kept });
             return Ok(surfaces);
         }
         Some(kept) => kept.near,
         None => measure(&copy.px, copy.size.0, copy.size.1, copy.linear)?,
     };
     let surfaces = Arc::new(PhotoSurfaces::of(copy, canvas, shape, &near)?);
-    *last = Some(Measured { of, near, shape, surfaces: Arc::clone(&surfaces) });
+    *last = Some(Measured { layer, of, near, shape, surfaces: Arc::clone(&surfaces) });
     Ok(surfaces)
 }
 
+/// The surfaces of `layer` as they were measured last, if that was with this `shape`. It never waits for a
+/// measurement, and never starts one.
+pub fn last(layer: (DocId, LayerId), shape: Shape) -> Option<Arc<PhotoSurfaces>> {
+    let last = LAST.try_lock().ok()?;
+    last.as_ref().filter(|kept| kept.layer == layer && kept.shape == shape).map(|kept| Arc::clone(&kept.surfaces))
+}
+
 /// The model that measures the depth, or `Err` saying why it can't, before anything starts.
+///
+/// # Errors
+/// The sentence to show.
 #[cfg(not(target_arch = "wasm32"))]
-fn ready() -> Result<String> {
+pub fn ready() -> Result<String> {
     super::depth_ai::ready().map_err(|reason| {
         EngineError::Other(format!("Painting on surfaces needs a depth model, and none is ready. Choose one for Surface depth in Set up AI. ({reason})"))
     })
 }
 
 /// The browser build has no model to run.
+///
+/// # Errors
+/// Always.
 #[cfg(target_arch = "wasm32")]
-fn ready() -> Result<String> {
+pub fn ready() -> Result<String> {
     Err(EngineError::Other("Painting on surfaces needs the desktop app".into()))
 }
 

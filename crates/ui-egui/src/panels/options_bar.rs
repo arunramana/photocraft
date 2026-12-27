@@ -295,6 +295,7 @@ fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         _ => {}
     }
     let _ = paint::members(app, ui, tool) || selection::members(app, ui, tool);
+    crate::tools::surface_brush::members(app, ui);
     fill::members(app, ui);
     navigate::members(app, ui);
 }

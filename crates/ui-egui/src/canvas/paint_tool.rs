@@ -422,6 +422,9 @@ fn begin(app: &mut PhotocraftApp, state: &mut PaintState, pointer: &ToolPointer,
         return ToolAction::Done;
     }
     sync_tool_brush(app);
+    if crate::tools::surface_brush::must_wait(app, tool) {
+        return ToolAction::Done;
+    }
     clear_off_on_background(app, tool);
     // Clear mode (`~` held, or chosen in the options bar) erases with the tool's own brush.
     let clear = clears(app, tool);
@@ -518,6 +521,7 @@ impl CanvasTool for PaintTool<'_> {
         let now_ms = cx.time * 1000.0;
         scope.with_app(|app| {
             crate::brush_cursor::sync_tip(app);
+            crate::tools::surface_brush::each_pass(app);
             with_resize(app, |r, app| r.each_pass(app, cx));
             // The readout request lasts one pass: a pass without pointer input repeats it.
             app.brush_resize.hud(app, cx);
@@ -782,6 +786,12 @@ impl CanvasTool for PaintTool<'_> {
             // The Paint Bucket and the Magic Eraser act on a click: their own pointers, no brush tip.
             if let Some(cursor) = click_tool_cursor(tool, cx.precise()) {
                 return cursor;
+            }
+            let start = self.state.stroke.as_ref().and_then(|stroke| stroke.points.first()).map(|p| [p[0], p[1]]);
+            if let Some(at) = cx.pointer.as_ref().and_then(|pointer| doc_point(cx, pointer.pos))
+                && crate::tools::surface_brush::hold_tip(app, at, start)
+            {
+                return Cursor::Painted(PaintedCursor::Hidden);
             }
             // This tool owns the paint state while the canvas host runs.
             crate::brush_cursor::cursor(app, cx, self.state.stroke.is_some())

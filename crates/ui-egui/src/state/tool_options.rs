@@ -578,6 +578,12 @@ pub struct ToolOptions {
     /// Not a blend mode, so it is kept beside the brush's `mode` rather than in it.
     #[serde(default)]
     pub brush_clear: bool,
+    /// Brush › On Surfaces: strokes lie on the things in the photo (`paint.onSurfaces`).
+    #[serde(default)]
+    pub brush_on_surfaces: bool,
+    /// Brush › On Surfaces › Depth: how far the photo reaches back, in percent.
+    #[serde(default = "default_surface_depth")]
+    pub brush_surface_depth: f32,
     /// Pencil › Mode: Clear (see `brush_clear`).
     #[serde(default)]
     pub pencil_clear: bool,
@@ -645,6 +651,10 @@ fn default_shape_path_op() -> String {
 
 fn default_curve_fit() -> f32 {
     2.0
+}
+
+fn default_surface_depth() -> f32 {
+    photocraft_engine::surface_paint_cmds::DEPTH
 }
 
 fn default_eraser_mode() -> String {
@@ -983,6 +993,8 @@ impl Default for ToolOptions {
             hand_scroll_all: false,
             pencil_auto_erase: false,
             brush_clear: false,
+            brush_on_surfaces: false,
+            brush_surface_depth: default_surface_depth(),
             pencil_clear: false,
             eraser_mode: default_eraser_mode(),
             erase_to_history: false,
