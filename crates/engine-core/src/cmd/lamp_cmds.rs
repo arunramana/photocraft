@@ -321,7 +321,7 @@ const ANOTHER_PICTURE: &str = "The model drew a different picture instead of lig
 
 /// Linear pixels as sRGB-encoded ones, as the models take them.
 #[cfg(not(target_arch = "wasm32"))]
-fn encoded(px: &[[f32; 4]]) -> Vec<[f32; 4]> {
+pub(super) fn encoded(px: &[[f32; 4]]) -> Vec<[f32; 4]> {
     let encode = photocraft_color::convert::linear_to_srgb;
     px.iter().map(|p| [encode(p[0]), encode(p[1]), encode(p[2]), p[3]]).collect()
 }

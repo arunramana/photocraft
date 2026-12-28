@@ -69,7 +69,8 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface
     let points = parse_points(p, ON_SURFACES)?;
     let brush = resolve_brush(s, p, ON_SURFACES)?;
     let shape = Shape { depth: percent(p, "depth", DEPTH, 100.0)?, bends: percent(p, "bends", BENDS, 200.0)? };
-    let shadows = p.get("shadows").and_then(Value::as_bool).unwrap_or(true);
+    let on = |key: &str| p.get(key).and_then(Value::as_bool).unwrap_or(true);
+    let (behind, shadows) = (on("behind"), on("shadows"));
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let photo = photo(doc).ok_or_else(|| bad("there is no photo: a visible pixel layer"))?;
     let (photo_id, canvas) = (photo.id, doc.bounds());
@@ -83,7 +84,7 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface
     };
     let target = asked.filter(paintable);
     let surfaces = measure(photo_id, photo.surface().ok_or(EngineError::NoLayer(photo_id))?, canvas, shape)?;
-    let stroke = Stroke::lay(&surfaces, &points, &brush, doc.selection.as_ref(), canvas, shadows)?;
+    let stroke = Stroke::lay(&surfaces, &points, &brush, doc.selection.as_ref(), canvas, behind, shadows)?;
     let linear = doc.depth == SampleType::F32;
     let format = doc.pixel_format();
     let paint = Source::Pixels(stroke.area, stroke.lit(&surfaces, brush.color, linear));
@@ -102,7 +103,11 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface
     })?;
     let r = stroke.area;
     s.hint_damage(r);
-    Ok(json!({ "layer": layer.0, "newLayer": target.is_none(), "damage": [r.x0, r.y0, r.width(), r.height()] }))
+    let mut answer = json!({ "layer": layer.0, "newLayer": target.is_none(), "damage": [r.x0, r.y0, r.width(), r.height()] });
+    if let (true, Err(why)) = (behind, &surfaces.front) {
+        answer["notBehind"] = json!(why);
+    }
+    Ok(answer)
 }
 
 /// The brush over a photo that is already measured: how its tip lies there, before anything is painted.
@@ -114,6 +119,12 @@ impl SurfaceTip {
     pub fn ready(s: &Session, depth: f32) -> Option<SurfaceTip> {
         let doc = &s.active()?.doc;
         last((doc.id, photo(doc)?.id), Shape { depth, bends: BENDS }).map(SurfaceTip)
+    }
+
+    /// Why paint does not go behind things by itself; `None` when it does.
+    #[must_use]
+    pub fn not_behind(&self) -> Option<&str> {
+        self.0.front.as_ref().err().map(String::as_str)
     }
 
     /// The outline of a tip of `size` at `at`, for a stroke that began at `start`.
@@ -169,12 +180,25 @@ struct Stroke {
 }
 
 impl Stroke {
-    fn lay(on: &PhotoSurfaces, points: &[StrokePoint], brush: &BrushSettings, selection: Option<&Surface>, canvas: Rect, shadows: bool) -> Result<Stroke> {
-        let open = selection.map(|sel| on.selected(sel, canvas));
+    fn lay(
+        on: &PhotoSurfaces,
+        points: &[StrokePoint],
+        brush: &BrushSettings,
+        selection: Option<&Surface>,
+        canvas: Rect,
+        behind: bool,
+        shadows: bool,
+    ) -> Result<Stroke> {
+        let mut open = selection.map(|sel| on.selected(sel, canvas));
         // The surface is the one the stroke first touches in the open.
         let start = points.iter().find(|p| on.pixel(p.x, p.y).is_some_and(|i| open.as_ref().is_none_or(|open| open[i])));
         let start = start.ok_or_else(|| bad("the stroke has no point on the canvas and in the selection"))?;
         let (x, y) = (start.x * on.zoom, start.y * on.zoom);
+        let clear = if behind { on.front.as_ref().ok().map(|front| front.open(x as usize, y as usize)) } else { None };
+        if let Some(clear) = &clear {
+            let open = open.get_or_insert_with(|| vec![true; clear.len()]);
+            open.iter_mut().zip(clear).for_each(|(open, clear)| *open &= *clear >= 0.5);
+        }
         let carried_on = open.as_ref().and_then(|open| on.drape.uncovered(open, x, y));
         let drape = carried_on.as_ref().unwrap_or(&on.drape);
         let radius = on.radius(f64::from(brush.size) * 0.5 * on.zoom, x, y);
@@ -191,6 +215,12 @@ impl Stroke {
         let mut coverage = covered(&outlines, area);
         for (c, s) in coverage.iter_mut().zip(selected.iter().flatten()) {
             *c *= s.clamp(0.0, 1.0);
+        }
+        if let Some(clear) = &clear {
+            let width = area.width() as usize;
+            for (i, c) in coverage.iter_mut().enumerate().filter(|(_, c)| **c > 0.0) {
+                *c *= on.between(clear, f64::from(area.x0) + (i % width) as f64 + 0.5, f64::from(area.y0) + (i / width) as f64 + 0.5);
+            }
         }
         let light = shadows.then(|| {
             let mut piece = on.drape.flat_piece(x, y);
@@ -309,7 +339,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: LABEL,
         menu: &[],
         shortcut: None,
-        params: r##"{"points":[[x,y],…],"brush":{…}?,"preset":name?,"size":0.5..5000 px? (where the stroke starts; it shrinks farther away),"hardness":0..1?,"opacity":0..1?,"color":"#rrggbb"?=foreground,"depth":0..100=50 (how far the scene reaches back: 0 a close-up, 100 a long street),"bends":0..200=100 (how much the tip bends with folds; 0 only tilts it),"shadows":bool=true (the photo's shadows fall on the paint),"layer":id?=active} (a round tip that lies on the things in the photo, the lowest visible pixel layer; it goes behind whatever the selection leaves out; paints on the active layer, or on a new one when that is the photo or can't be painted; pressure, flow, sampled tips and brush dynamics are not used; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up)"##,
+        params: r##"{"points":[[x,y],…],"brush":{…}?,"preset":name?,"size":0.5..5000 px? (where the stroke starts; it shrinks farther away),"hardness":0..1?,"opacity":0..1?,"color":"#rrggbb"?=foreground,"depth":0..100=50 (how far the scene reaches back: 0 a close-up, 100 a long street),"bends":0..200=100 (how much the tip bends with folds; 0 only tilts it),"behind":bool=true (goes behind the things that stand in front of where it starts; needs the model chosen for the shared Select subject tool, and without one it paints over them and the answer has `notBehind` with the reason),"shadows":bool=true (the photo's shadows fall on the paint),"layer":id?=active} (a round tip that lies on the things in the photo, the lowest visible pixel layer; it goes behind whatever the selection leaves out; paints on the active layer, or on a new one when that is the photo or can't be painted; pressure, flow, sampled tips and brush dynamics are not used; needs the model chosen for the shared Surface depth tool, desktop only, and is refused in words when none is set up)"##,
         enabled,
         run: paint_on_surfaces,
         journal: true,

@@ -60,7 +60,14 @@ pub(crate) fn each_pass(app: &mut PhotocraftApp) {
     let tool = app.ui.tool;
     if !on(app, tool) || app.session.active().is_none() || ready(app).is_some() {
         if answer.is_some() {
-            say(app, tl!("Ready to paint on surfaces").to_owned(), false);
+            let not_behind = ready(app).and_then(|tip| tip.not_behind().map(str::to_owned));
+            match not_behind {
+                None => say(app, tl!("Ready to paint on surfaces").to_owned(), false),
+                Some(why) => {
+                    let ready = tl!("Ready, but paint won't go behind things by itself: {reason}");
+                    say(app, crate::i18n::fmt(ready, &[("reason", &why)]), false);
+                }
+            }
         }
         return;
     }
@@ -145,7 +152,7 @@ pub(crate) fn members(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     Checkbox::new(bind_tracked!(app.ui.tool_options => brush_on_surfaces))
         .label(tl!("On Surfaces").to_owned())
-        .tooltip(tl!("Paint lies on the things in the photo and goes behind what the selection leaves out").to_owned())
+        .tooltip(tl!("Paint lies on the things in the photo and goes behind the things in front").to_owned())
         .show(ui);
     if app.ui.tool_options.brush_on_surfaces {
         number(tl!("Depth"), bind_tracked!(app.ui.tool_options => brush_surface_depth), 0.0..=100.0)

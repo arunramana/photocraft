@@ -14,9 +14,10 @@ fn the_model_runs_once_per_photo() {
     let runs = Cell::new(0);
     let of = |grey: f32, depth: f32| {
         let copy = Reduced { px: vec![[grey, grey, grey, 1.0]; 40 * 30], size: (40, 30), linear: false };
-        kept(&last, (DocId(1), LayerId(1)), &copy, Rect::new(0, 0, 80, 60), Shape { depth, bends: 100.0 }, "model", |_, w, h, _| {
+        kept(&last, (DocId(1), LayerId(1)), &copy, Rect::new(0, 0, 80, 60), Shape { depth, bends: 100.0 }, "model", |copy| {
             runs.set(runs.get() + 1);
-            Ok((0..w * h).map(|i| (i % w) as f32 / w as f32).collect())
+            let (w, h) = copy.size;
+            Ok(((0..w * h).map(|i| (i % w) as f32 / w as f32).collect(), Err("no model".into())))
         })
         .unwrap()
     };
