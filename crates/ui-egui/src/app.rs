@@ -258,6 +258,7 @@ impl PhotocraftApp {
             tiff_remembered: Default::default(),
             brush_tip: None,
             tip_cell: None,
+            surface_brush: Default::default(),
             ring_backdrop: Default::default(),
             snap_cache: Default::default(),
             doc_queries: Default::default(),

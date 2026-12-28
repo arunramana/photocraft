@@ -524,6 +524,7 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, view: &mut View, 
             app.tip_cell = None;
             let response = tools::run(app, ui, host, &input, body_shown, target.covered);
             crate::tools::brush_feedback::show_tip_cell(ui, app, body.rect, response.cursor.as_ref());
+            crate::tools::surface_brush::show_tip(ui, app, body.rect);
             hosted = Some(response);
         }
         // The picture shows the document as the tools left it: a commit (a crop) can replace it.

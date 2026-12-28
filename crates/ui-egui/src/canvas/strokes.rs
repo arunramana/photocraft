@@ -433,6 +433,9 @@ pub(crate) fn live_stroke(app: &PhotocraftApp, idx: usize) -> Option<&LiveStroke
 /// line, which isn't smoothed (#11887).
 pub(super) fn stroke_params(app: &PhotocraftApp, d: &PaintStroke, points: &[Vec<f64>]) -> serde_json::Value {
     let tool = d.tool;
+    if crate::tools::surface_brush::on(app, tool) {
+        return crate::tools::surface_brush::params(app, points);
+    }
     let mut p = json!({ "points": points, "erase": d.erase, "zoom": app.point_zoom(), "target": paint_target(app) });
     // Project opt-in stylus eraser tip geometry into both live preview and commit params.
     if tool == Tool::Eraser
@@ -502,7 +505,13 @@ pub(super) fn live_retouch_command(tool: Tool) -> Option<&'static str> {
 /// The command a live-stroking tool commits: the Pencil's (and the Pencil- or Block-mode
 /// Eraser's) `paint.pencil`, else `paint.stroke`.
 pub(crate) fn stroke_command(app: &PhotocraftApp, tool: Tool) -> &'static str {
-    if tool == Tool::Pencil || crate::eraser_ui::pencil_mode(app, tool) || crate::eraser_ui::block_mode(app, tool) { "paint.pencil" } else { "paint.stroke" }
+    if tool == Tool::Pencil || crate::eraser_ui::pencil_mode(app, tool) || crate::eraser_ui::block_mode(app, tool) {
+        "paint.pencil"
+    } else if crate::tools::surface_brush::on(app, tool) {
+        photocraft_engine::surface_paint_cmds::ON_SURFACES
+    } else {
+        "paint.stroke"
+    }
 }
 
 /// The seed (jitter and 8-bit dither) of a Brush, Pencil or Eraser drag: from its first position
@@ -519,6 +528,10 @@ pub(super) fn brush_seed(app: &PhotocraftApp, d: &PaintStroke) -> Option<u64> {
 /// document, or when the tool's preview can't begin.
 pub(super) fn begin_live_stroke(app: &PhotocraftApp, d: &PaintStroke) -> Option<LiveStroke> {
     static STROKES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // A stroke on surfaces shows its tips as a trail; the release paints it.
+    if crate::tools::surface_brush::on(app, d.tool) {
+        return None;
+    }
     let st = app.session.active()?;
     let stroke = if d.tool == Tool::MixerBrush {
         let points = app.stylus.stroke_points(&d.points);
@@ -931,7 +944,9 @@ pub(super) fn commit_brush_stroke(app: &mut PhotocraftApp, d: &PaintStroke) -> (
     let live = app.live_stroke.take();
     let mut p = stroke_params(app, d, &app.stylus.stroke_points(&d.points));
     // Without a live stroke (its preview failed or never started), the seed it would have had.
-    if let Some(seed) = live.as_ref().and_then(|l| l.seed).or_else(|| brush_seed(app, d)) {
+    if !crate::tools::surface_brush::on(app, d.tool)
+        && let Some(seed) = live.as_ref().and_then(|l| l.seed).or_else(|| brush_seed(app, d))
+    {
         p["seed"] = json!(seed);
     }
     let rendered = |app: &mut PhotocraftApp, p| {
