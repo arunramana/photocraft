@@ -19,7 +19,9 @@
 use crate::photo_util::par_rows;
 
 mod behind;
+mod picture;
 pub use behind::light_on;
+pub use picture::{Laid, picture_at};
 
 /// How far to each side three things are measured, as fractions of the longer side: folds, the way a
 /// whole tip faces, and the shape that folds lie on.

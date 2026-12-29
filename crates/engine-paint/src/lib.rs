@@ -35,6 +35,7 @@ pub use cmd::sampler_cmds;
 pub use cmd::selection_brush_cmds;
 pub use cmd::stamp_cmds;
 pub use cmd::surface_paint_cmds;
+pub use cmd::surface_picture_cmds;
 pub use install::{command_tables, install, register, session};
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ image.imageRotation.90ccw
 image.adjustments.desaturate
 paint.stroke
 paint.onSurfaces
+layer.layOnSurface
 tools.setColors
 tools.swapColors
 tools.defaultColors

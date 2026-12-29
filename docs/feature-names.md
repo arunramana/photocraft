@@ -71,3 +71,13 @@ The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have n
 - It says what the stroke does in plain words, beside Blend Into Surface, which does the same for a layer such as text.
 
 The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.
+
+## Lay on Surface
+
+**Layer › Lay on Surface…** (`layer.layOnSurface`) lays a layer's picture on the thing in a photo that is under it, as a sticker or as ink in skin. Checked on 2026-12-29 by web search only:
+
+- "Lay on Surface" was not found as another product's feature name.
+- The nearest is Storyboard Pro's "Create Layer on Surface", a tool that adds an empty drawing layer on a 3D model.
+- It says what the command does in plain words, beside Paint on Surfaces, which does the same for a brush stroke.
+
+The USPTO, EUIPO and WIPO register searches in standards/naming.md rule 4 have not been run yet.

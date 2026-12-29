@@ -26,6 +26,7 @@ const TABLES: &[Table] = &[
     ("brush_key_cmds", crate::brush_key_cmds::specs),
     ("stamp_cmds", crate::stamp_cmds::specs),
     ("surface_paint_cmds", crate::surface_paint_cmds::specs),
+    ("surface_picture_cmds", crate::surface_picture_cmds::specs),
     ("pick_cmds", crate::pick_cmds::specs),
 ];
 

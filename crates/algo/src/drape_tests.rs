@@ -181,3 +181,48 @@ fn a_shadow_darkens_paint_as_much_as_the_wall_and_other_things_do_not_count() {
     let junk = light_on(&[f32::NAN, -1.0, f32::INFINITY, 0.0], &[true; 4]);
     assert!(junk.iter().all(|v| v.is_finite()));
 }
+
+/// A picture with the place on the tip as its colour, red from left to right and green from top to bottom.
+fn placed(right: f64, down: f64) -> [f32; 4] {
+    [(right as f32 + 1.0) / 2.0, (down as f32 + 1.0) / 2.0, 0.0, 1.0]
+}
+
+#[test]
+fn a_picture_on_a_wall_that_faces_the_camera_stays_as_it_is() {
+    // 0.5 at a distance of 5 is 40 pixels.
+    let tip = wall(0.0).tip(200.0, 150.0, 0.5, 0.0, None).unwrap();
+    let laid = tip.lay(placed, (W, H), 1.0, 0.0).unwrap();
+    let [left, top, wide, _] = laid.area;
+    for (i, p) in laid.px.iter().enumerate() {
+        let (right, down) = (((left + i % wide) as f64 + 0.5 - 200.0) / 40.0, ((top + i / wide) as f64 + 0.5 - 150.0) / 40.0);
+        if right.hypot(down) < 0.95 {
+            let flat = placed(right, down);
+            assert!((0..4).all(|k| (p[k] - flat[k]).abs() < 0.01), "{p:?} for {flat:?} at {right}, {down}");
+        } else if right.hypot(down) > 1.1 {
+            assert_eq!(p[3], 0.0);
+        }
+    }
+}
+
+#[test]
+fn a_picture_on_a_tube_is_squeezed_towards_its_side() {
+    let tip = tube().tip(200.0, 150.0, 0.9, 0.0, None).unwrap();
+    let laid = tip.lay(placed, (W, H), 1.0, 0.0).unwrap();
+    let row = (150 - laid.area[1]) * laid.area[2];
+    let red = |x: usize| laid.px[row + x - laid.area[0]][0];
+    let edge = tip.edge().iter().map(|p| p[0]).fold(f64::MIN, f64::max) as usize - 3;
+    let (middle, side) = (red(205) - red(200), red(edge) - red(edge - 5));
+    assert!(side > 1.3 * middle, "{side} in 5 pixels at the side, {middle} in the middle");
+}
+
+#[test]
+fn thin_lines_keep_their_strength() {
+    // Lines one pixel wide, eight apart, on a wall that faces the camera, half a pixel off the photo's own pixels.
+    let n = 80;
+    let lines: Vec<[f32; 4]> = (0..n * n).map(|i| if i % n % 8 == 4 { [1.0; 4] } else { [0.0; 4] }).collect();
+    let tip = wall(0.0).tip(200.0, 150.0, 0.5, 0.0, None).unwrap();
+    let laid = tip.lay(|right, down| picture_at(&lines, (n, n), right * 40.0 + 40.0, down * 40.0 + 40.0), (W, H), 1.0, 0.0).unwrap();
+    let row = &laid.px[(150 - laid.area[1]) * laid.area[2]..][..laid.area[2]];
+    let strongest = row.iter().map(|p| p[3]).fold(0.0, f32::max);
+    assert!(strongest > 0.8, "{strongest}");
+}

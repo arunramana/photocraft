@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use photocraft_algo::drape::{Tip, light_on};
+use photocraft_algo::drape::{Drape, Tip, light_on};
 use photocraft_algo::selection::{mask_to_surface, polygon};
 use photocraft_color::convert::{linear_to_srgb, srgb_to_linear};
 use photocraft_color::{ColorMode, SampleType};
@@ -26,7 +26,7 @@ use crate::{EngineError, Result, Session};
 
 pub const ON_SURFACES: &str = "paint.onSurfaces";
 /// How deep folds count, and how far the scene reaches back, unless the person says otherwise.
-const BENDS: f32 = 100.0;
+pub(super) const BENDS: f32 = 100.0;
 pub const DEPTH: f32 = 50.0;
 const LABEL: &str = "Paint on Surfaces";
 /// The next tip lies this share of the narrowest half of the last one further.
@@ -39,15 +39,19 @@ fn bad(msg: &str) -> EngineError {
     EngineError::BadParams { cmd: ON_SURFACES.into(), msg: msg.into() }
 }
 
-fn percent(p: &Value, key: &str, default: f32, most: f32) -> Result<f32> {
+pub(super) fn percent(cmd: &str, p: &Value, key: &str, default: f32, most: f32) -> Result<f32> {
     match p.get(key).filter(|v| !v.is_null()) {
         None => Ok(default),
-        Some(v) => v.as_f64().map(|v| v as f32).filter(|v| (0.0..=most).contains(v)).ok_or_else(|| bad(&format!("`{key}` must be 0 to {most}"))),
+        Some(v) => v
+            .as_f64()
+            .map(|v| v as f32)
+            .filter(|v| (0.0..=most).contains(v))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be 0 to {most}") }),
     }
 }
 
 /// The photo: the lowest pixel layer that is seen.
-fn photo(doc: &Document) -> Option<&Layer> {
+pub(super) fn photo(doc: &Document) -> Option<&Layer> {
     doc.layers.iter().find(|l| l.visible && matches!(l.content, LayerContent::Raster(_)))
 }
 
@@ -68,7 +72,7 @@ fn paint_on_surfaces(s: &mut Session, p: &Value) -> Result<Value> {
 fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface, Rect, Shape) -> Result<Arc<PhotoSurfaces>>) -> Result<Value> {
     let points = parse_points(p, ON_SURFACES)?;
     let brush = resolve_brush(s, p, ON_SURFACES)?;
-    let shape = Shape { depth: percent(p, "depth", DEPTH, 100.0)?, bends: percent(p, "bends", BENDS, 200.0)? };
+    let shape = Shape { depth: percent(ON_SURFACES, p, "depth", DEPTH, 100.0)?, bends: percent(ON_SURFACES, p, "bends", BENDS, 200.0)? };
     let on = |key: &str| p.get(key).and_then(Value::as_bool).unwrap_or(true);
     let (behind, shadows) = (on("behind"), on("shadows"));
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
@@ -170,6 +174,74 @@ pub fn measuring(s: &Session, depth: f32) -> Result<impl FnOnce() -> Result<()> 
     Ok(move || measured(layer, &surface, canvas, Shape { depth, bends: BENDS }).map(|_| ()))
 }
 
+/// The surface something is laid on, with nothing in front of it.
+pub(super) struct Ground<'a> {
+    on: &'a PhotoSurfaces,
+    /// The surface as it carries on behind things, where there are any.
+    carried_on: Option<Drape>,
+    /// The spot the surface is at, in the copy's pixels.
+    at: (f64, f64),
+    /// Which pixels of the copy are the surface itself; `None` when all are.
+    open: Option<Vec<bool>>,
+    /// How much of each pixel of the copy is not covered by things in front.
+    clear: Option<Vec<f32>>,
+}
+
+impl<'a> Ground<'a> {
+    /// The surface at pixel `at` of the copy, where `selected` and `clear` leave it open.
+    pub(super) fn new(on: &'a PhotoSurfaces, at: (f64, f64), selected: Option<Vec<bool>>, clear: Option<Vec<f32>>) -> Self {
+        let mut open = selected;
+        if let Some(clear) = &clear {
+            let open = open.get_or_insert_with(|| vec![true; clear.len()]);
+            open.iter_mut().zip(clear).for_each(|(open, clear)| *open &= *clear >= 0.5);
+        }
+        let carried_on = open.as_ref().and_then(|open| on.drape.uncovered(open, at.0, at.1));
+        Ground { on, carried_on, at, open, clear }
+    }
+
+    pub(super) fn drape(&self) -> &Drape {
+        self.carried_on.as_ref().unwrap_or(&self.on.drape)
+    }
+
+    /// Takes what is in front, and what `selection` leaves out, off the `coverage` of the pixels in `area`.
+    pub(super) fn clear(&self, coverage: &mut [f32], area: Rect, selection: Option<&Surface>) -> Result<()> {
+        let selected = selection.map(|sel| crate::allocation::read_region(sel, area, "painting on surfaces")).transpose()?;
+        for (c, s) in coverage.iter_mut().zip(selected.iter().flatten()) {
+            *c *= s.clamp(0.0, 1.0);
+        }
+        if let Some(clear) = &self.clear {
+            let width = area.width() as usize;
+            for (i, c) in coverage.iter_mut().enumerate().filter(|(_, c)| **c > 0.0) {
+                *c *= self.on.between(clear, f64::from(area.x0) + (i % width) as f64 + 0.5, f64::from(area.y0) + (i / width) as f64 + 0.5);
+            }
+        }
+        Ok(())
+    }
+
+    /// How lit each pixel of the copy is, compared with the well-lit part of the surface.
+    pub(super) fn light(&self) -> Vec<f32> {
+        let mut piece = self.on.drape.flat_piece(self.at.0, self.at.1);
+        for (piece, open) in piece.iter_mut().zip(self.open.iter().flatten()) {
+            *piece &= open;
+        }
+        light_on(&self.on.brightness, &piece)
+    }
+}
+
+/// `color` for each pixel of `area`, as it looks in the `light` on the photo.
+pub(super) fn lit(on: &PhotoSurfaces, light: &[f32], area: Rect, linear: bool, color: impl Fn(usize) -> [f32; 4] + Sync) -> Vec<[f32; 4]> {
+    let dark = |v: f32, light: f32| if linear { v * light } else { linear_to_srgb(srgb_to_linear(v) * light).min(1.0) };
+    let width = area.width() as usize;
+    (0..width * area.height() as usize)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (f64::from(area.x0) + (i % width) as f64 + 0.5, f64::from(area.y0) + (i / width) as f64 + 0.5);
+            let (light, color) = (on.between(light, x, y), color(i));
+            [dark(color[0], light), dark(color[1], light), dark(color[2], light), color[3]]
+        })
+        .collect()
+}
+
 /// Where a stroke covers the photo.
 struct Stroke {
     area: Rect,
@@ -189,21 +261,16 @@ impl Stroke {
         behind: bool,
         shadows: bool,
     ) -> Result<Stroke> {
-        let mut open = selection.map(|sel| on.selected(sel, canvas));
+        let open = selection.map(|sel| on.selected(sel, canvas));
         // The surface is the one the stroke first touches in the open.
         let start = points.iter().find(|p| on.pixel(p.x, p.y).is_some_and(|i| open.as_ref().is_none_or(|open| open[i])));
         let start = start.ok_or_else(|| bad("the stroke has no point on the canvas and in the selection"))?;
         let (x, y) = (start.x * on.zoom, start.y * on.zoom);
         let clear = if behind { on.front.as_ref().ok().map(|front| front.open(x as usize, y as usize)) } else { None };
-        if let Some(clear) = &clear {
-            let open = open.get_or_insert_with(|| vec![true; clear.len()]);
-            open.iter_mut().zip(clear).for_each(|(open, clear)| *open &= *clear >= 0.5);
-        }
-        let carried_on = open.as_ref().and_then(|open| on.drape.uncovered(open, x, y));
-        let drape = carried_on.as_ref().unwrap_or(&on.drape);
+        let ground = Ground::new(on, (x, y), open, clear);
         let radius = on.radius(f64::from(brush.size) * 0.5 * on.zoom, x, y);
         let outlines = tips_along(points, |x, y| {
-            let tip = drape.tip(x * on.zoom, y * on.zoom, radius, 0.0, None)?;
+            let tip = ground.drape().tip(x * on.zoom, y * on.zoom, radius, 0.0, None)?;
             Some(Outline::of(&tip, [x, y], f64::from(brush.hardness), on.zoom))
         });
 
@@ -211,40 +278,18 @@ impl Stroke {
         if area.is_empty() {
             return Err(bad("the stroke is outside the canvas"));
         }
-        let selected = selection.map(|sel| crate::allocation::read_region(sel, area, "painting on surfaces")).transpose()?;
         let mut coverage = covered(&outlines, area);
-        for (c, s) in coverage.iter_mut().zip(selected.iter().flatten()) {
-            *c *= s.clamp(0.0, 1.0);
-        }
-        if let Some(clear) = &clear {
-            let width = area.width() as usize;
-            for (i, c) in coverage.iter_mut().enumerate().filter(|(_, c)| **c > 0.0) {
-                *c *= on.between(clear, f64::from(area.x0) + (i % width) as f64 + 0.5, f64::from(area.y0) + (i / width) as f64 + 0.5);
-            }
-        }
-        let light = shadows.then(|| {
-            let mut piece = on.drape.flat_piece(x, y);
-            for (piece, open) in piece.iter_mut().zip(open.iter().flatten()) {
-                *piece &= open;
-            }
-            light_on(&on.brightness, &piece)
-        });
+        ground.clear(&mut coverage, area, selection)?;
+        let light = shadows.then(|| ground.light());
         Ok(Stroke { area, coverage, light })
     }
 
     /// The paint for each pixel of the stroke's area: `color` in the photo's own light.
     fn lit(&self, on: &PhotoSurfaces, color: [f32; 4], linear: bool) -> Vec<[f32; 4]> {
-        let Some(light) = &self.light else { return vec![color; self.coverage.len()] };
-        let dark = |v: f32, light: f32| if linear { v * light } else { linear_to_srgb(srgb_to_linear(v) * light).min(1.0) };
-        let width = self.area.width() as usize;
-        (0..self.coverage.len())
-            .into_par_iter()
-            .map(|i| {
-                let (x, y) = (f64::from(self.area.x0) + (i % width) as f64 + 0.5, f64::from(self.area.y0) + (i / width) as f64 + 0.5);
-                let light = on.between(light, x, y);
-                [dark(color[0], light), dark(color[1], light), dark(color[2], light), color[3]]
-            })
-            .collect()
+        match &self.light {
+            Some(light) => lit(on, light, self.area, linear, |_| color),
+            None => vec![color; self.coverage.len()],
+        }
     }
 }
 
