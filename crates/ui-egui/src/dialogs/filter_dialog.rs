@@ -23,6 +23,7 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::NumberField;
 use photocraft_doc::Document;
 use photocraft_engine::color_cmds::ColorSettings;
+use photocraft_engine::surface_picture_cmds::LAY_ON_SURFACE;
 
 use serde_json::{Map, Value, json};
 
@@ -153,6 +154,8 @@ const FULL_RESOLUTION_PREVIEW: &[&str] = &[
     "filter.stylize.emboss",
     "filter.noise.despeckle",
     "edit.contentAwareFill",
+    // The photo is measured on a copy, and a reduced preview would be another photo to measure again.
+    LAY_ON_SURFACE,
 ];
 
 /// Whether `command` with `params` previews at full resolution: [`FULL_RESOLUTION_PREVIEW`], every
@@ -251,6 +254,7 @@ pub const PREVIEWED: &[&str] = &[
     "edit.convertToProfile",
     // Previewed from the session's history (`canvas::filter_preview`), at full size (#8230).
     "edit.fade",
+    LAY_ON_SURFACE,
 ];
 
 /// Whether the dialog of `command` offers the Preview box and a live preview.
@@ -1163,6 +1167,9 @@ fn open_as(app: &mut PhotocraftApp, command: &str, preview: bool) -> Result<Dial
     if command == photocraft_engine::lamp_cmds::PLACE_LAMPS && !photocraft_engine::lamp_cmds::has_depth_model() {
         super::lamp_drag::note_no_depth_model(app, id);
     }
+    if command == LAY_ON_SURFACE {
+        super::surface_picture_ui::note(app, id, photocraft_engine::surface_picture_cmds::models_ready());
+    }
     Ok(id)
 }
 
@@ -1886,6 +1893,7 @@ pub(super) fn finish(
             crate::paint_mouse::select_defined_brush(app, previous);
         }
         report_file_errors(app, command, r);
+        super::surface_picture_ui::landed(app, &cmd, r);
         crate::view_cmds::dialogs::photomerge_landed(app, &cmd, r);
         if command == "file.openExrParts"
             && let Some(path) = params["path"].as_str()

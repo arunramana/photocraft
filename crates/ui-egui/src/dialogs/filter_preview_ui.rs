@@ -12,6 +12,7 @@ use craft::ui::patterns::form_dialogs::{HostedParamDialog, PreviewState};
 use egui::load::SizedTexture;
 use egui::{Pos2, pos2};
 use photocraft_doc::Document;
+use photocraft_engine::surface_picture_cmds::LAY_ON_SURFACE;
 use serde_json::Value;
 
 use crate::PhotocraftApp;
@@ -136,15 +137,15 @@ fn picture(app: &PhotocraftApp, ctx: &egui::Context, id: DialogId, composite: Op
 
 /// The top dialog, when it has the preview pane: the image under it is then the preview's locator (another dialog
 /// opened over it takes the input). Not while the image is something else of the dialog's: the Blur Gallery's pins
-/// (`blur_pins`), Blend Into Surface's move, Place Lamps' lamp or a dropper armed on the canvas.
+/// (`blur_pins`), the move of Blend Into Surface or Lay on Surface, Place Lamps' lamp or a dropper armed on the canvas.
 pub(crate) fn locator(app: &PhotocraftApp) -> Option<DialogId> {
     if app.dialog_dropper.is_some() {
         return None;
     }
     let id = app.framework.dialogs.stack().top()?;
     let key = app.framework.dialogs.get_by_id::<HostedParamDialog>(id)?.key()?;
-    // Blend Into Surface's drag moves its layer instead (`surface_blend_drag`), and Place Lamps' its lamp (`lamp_drag`).
-    let drags = [photocraft_engine::surface_blend_cmds::BLEND_INTO_SURFACE, photocraft_engine::lamp_cmds::PLACE_LAMPS].contains(&key);
+    // Blend Into Surface's and Lay on Surface's drag moves its layer instead (`surface_blend_drag`), and Place Lamps' its lamp (`lamp_drag`).
+    let drags = super::surface_blend_drag::MOVING.contains(&key) || key == photocraft_engine::lamp_cmds::PLACE_LAMPS;
     (shows(key) && !crate::blur_pins::handles(key) && !drags).then_some(id)
 }
 
@@ -180,10 +181,11 @@ fn document_point(picture: Pos2, k: u32) -> [f64; 2] {
     [f64::from(picture.x) * k, f64::from(picture.y) * k]
 }
 
-/// Whether the dialog of `command` gets the preview pane: Filter menu dialogs, as in Photoshop. Image › Rotation ›
+/// Whether the dialog of `command` gets the preview pane: Filter menu dialogs, as in Photoshop, and Lay on Surface, since
+/// only a dialog with the pane lets a drag on the image through. Image › Rotation ›
 /// Arbitrary and the adjustment dialogs keep only the on-canvas preview, and Select and Mask is a workspace.
 pub(crate) fn shows(command: &str) -> bool {
-    command.starts_with("filter.") || command == "plugin.run"
+    command.starts_with("filter.") || command == "plugin.run" || command == LAY_ON_SURFACE
 }
 
 /// A composite as monitor pixels, matching the canvas (`canvas::display_image`).

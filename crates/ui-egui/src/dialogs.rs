@@ -1101,6 +1101,7 @@ pub(crate) mod save_formats_customize;
 #[cfg(test)]
 mod scale_effects_layout_tests;
 pub(crate) mod surface_blend_drag;
+pub(crate) mod surface_picture_ui;
 
 #[cfg(test)]
 mod auto_align_no_match_tests;

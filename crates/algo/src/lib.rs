@@ -51,6 +51,7 @@ pub mod hdr;
 pub mod histogram;
 mod image;
 pub mod in_front;
+pub mod ink;
 pub mod inpaint;
 pub mod lamps;
 pub mod lcp;

@@ -72,6 +72,7 @@ pub(crate) fn custom_rows(app: &mut PhotocraftApp, command: &str, params: &mut V
         RADIAL_BLUR => radial_blur(params),
         HDR_TONING => hdr_toning(params),
         photocraft_engine::surface_blend_cmds::BLEND_INTO_SURFACE => blend_into_surface(params),
+        photocraft_engine::surface_picture_cmds::LAY_ON_SURFACE => crate::dialogs::surface_picture_ui::rows(params),
         photocraft_engine::lamp_cmds::PLACE_LAMPS => place_lamps(params),
         _ if crate::blur_pins::handles(command) => {
             if let Some((kind, bounds, start)) = crate::blur_pins::initial(app, command) {

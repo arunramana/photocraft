@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use photocraft_doc::{DocId, LayerId};
 use photocraft_geom::Rect;
 
-use super::{Reduced, Shape, kept};
+use super::{Reduced, Seen, Shape, kept};
 
 #[test]
 fn the_model_runs_once_per_photo() {
@@ -17,7 +17,7 @@ fn the_model_runs_once_per_photo() {
         kept(&last, (DocId(1), LayerId(1)), &copy, Rect::new(0, 0, 80, 60), Shape { depth, bends: 100.0 }, "model", |copy| {
             runs.set(runs.get() + 1);
             let (w, h) = copy.size;
-            Ok(((0..w * h).map(|i| (i % w) as f32 / w as f32).collect(), Err("no model".into())))
+            Ok(Seen { near: (0..w * h).map(|i| (i % w) as f32 / w as f32).collect(), front: Err("no model".into()), outliner: None })
         })
         .unwrap()
     };
