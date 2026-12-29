@@ -19,7 +19,7 @@ pub(crate) const TOOL: &str = "surface-depth";
 pub(crate) static TEST_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// The shared client for PhotoCraft over the person's shared AI folder.
-fn tools() -> Result<AppTools, String> {
+pub(super) fn tools() -> Result<AppTools, String> {
     #[cfg(test)]
     if let Some(dir) = TEST_DIR.get() {
         use craft_ai_native::{secrets::EnvStore, shared::SharedStore};
@@ -35,7 +35,12 @@ fn tools() -> Result<AppTools, String> {
 /// sentence to show when it can't run now (nothing chosen for Surface depth, the chosen model
 /// missing, no store). Sends nothing.
 pub(crate) fn ready() -> Result<String, String> {
-    match tools()?.status(TOOL) {
+    chosen(TOOL)
+}
+
+/// The model chosen for the shared `tool`, as [`ready`] names it.
+pub(super) fn chosen(tool: &str) -> Result<String, String> {
+    match tools()?.status(tool) {
         RoleStatus::Ready(role) => Ok(format!("{:?} {:?}", role.connection, role.model)),
         RoleStatus::Unavailable { reason } => Err(reason),
     }
@@ -59,13 +64,13 @@ pub(crate) fn depth(px: &[[f32; 4]], w: usize, h: usize) -> Result<Vec<f32>, Str
         Payload::Inline { data, .. } => Some(data.as_slice()),
         _ => None,
     });
-    decode(answer.ok_or(NOT_A_DEPTH_MAP)?, w, h)
+    answer.and_then(|data| decode(data, w, h)).ok_or_else(|| NOT_A_DEPTH_MAP.to_owned())
 }
 
 const NOT_A_DEPTH_MAP: &str = "The model chosen for Surface depth did not answer with a depth map of the same size.";
 
 /// RGB of `px` as an 8-bit PNG, over black where it is transparent.
-fn encode(px: &[[f32; 4]], w: usize, h: usize) -> Result<Vec<u8>, String> {
+pub(super) fn encode(px: &[[f32; 4]], w: usize, h: usize) -> Result<Vec<u8>, String> {
     let fail = || "The surface could not be prepared for the depth model.".to_owned();
     let rgb: Vec<u8> = px.iter().flat_map(|p| [p[0] * p[3], p[1] * p[3], p[2] * p[3]]).map(to_byte).collect();
     let mut out = Vec::new();
@@ -82,23 +87,23 @@ fn to_byte(v: f32) -> u8 {
     (if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 } * 255.0).round() as u8
 }
 
-/// A grayscale PNG of exactly `w` × `h`, 8 or 16 bits, as `0..=1` per pixel.
-fn decode(data: &[u8], w: usize, h: usize) -> Result<Vec<f32>, String> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(data)).read_info().map_err(|_| NOT_A_DEPTH_MAP)?;
+/// A grayscale PNG of exactly `w` × `h`, 8 or 16 bits, as `0..=1` per pixel; `None` for anything else.
+pub(super) fn decode(data: &[u8], w: usize, h: usize) -> Option<Vec<f32>> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(data)).read_info().ok()?;
     let info = reader.info();
     let (fits, wide) =
         ((info.width as usize, info.height as usize) == (w, h) && info.color_type == png::ColorType::Grayscale, info.bit_depth == png::BitDepth::Sixteen);
     if !fits || !(wide || info.bit_depth == png::BitDepth::Eight) {
-        return Err(NOT_A_DEPTH_MAP.to_owned());
+        return None;
     }
-    let mut buf = vec![0; reader.output_buffer_size().ok_or(NOT_A_DEPTH_MAP)?];
-    reader.next_frame(&mut buf).map_err(|_| NOT_A_DEPTH_MAP)?;
-    let depth: Vec<f32> = if wide {
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    reader.next_frame(&mut buf).ok()?;
+    let values: Vec<f32> = if wide {
         buf.as_chunks::<2>().0.iter().take(w * h).map(|b| f32::from(u16::from_be_bytes(*b)) / 65535.0).collect()
     } else {
         buf.iter().take(w * h).map(|v| f32::from(*v) / 255.0).collect()
     };
-    if depth.len() == w * h { Ok(depth) } else { Err(NOT_A_DEPTH_MAP.to_owned()) }
+    (values.len() == w * h).then_some(values)
 }
 
 #[cfg(test)]
@@ -122,7 +127,7 @@ mod tests {
         let map = grey16(3, 1, &[0, 30_000, 65_535]);
         let d = decode(&map, 3, 1).unwrap();
         assert!(d[0] < d[1] && d[1] < d[2], "{d:?}");
-        assert!(decode(&map, 1, 3).is_err());
-        assert!(decode(&encode(&[[0.5; 4]; 3], 3, 1).unwrap(), 3, 1).is_err(), "a colour picture is not a depth map");
+        assert!(decode(&map, 1, 3).is_none());
+        assert!(decode(&encode(&[[0.5; 4]; 3], 3, 1).unwrap(), 3, 1).is_none(), "a colour picture is not a depth map");
     }
 }

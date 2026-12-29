@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use photocraft_algo::in_front::InFront;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
@@ -69,6 +70,41 @@ fn a_deeper_scene_makes_it_thinner_still() {
         painted(&s, Rect::new(30, 0, 40, 80))
     };
     assert!(far(80.0) < far(20.0));
+}
+
+/// Paints from the left to the right of a flat wall with a post in front of its middle, which is known to be there
+/// or not.
+fn past_a_post(s: &mut Session, known: bool, p: Value) -> Value {
+    let post = |i: usize, w: usize| (0.4..0.6).contains(&((i % w) as f32 / w as f32));
+    paint_with(s, &p, |_, surface, canvas, shape| {
+        let near = |w: usize, h: usize| (0..w * h).map(|i| if post(i, w) { 1.0 } else { 0.2 }).collect::<Vec<f32>>();
+        let mut on = PhotoSurfaces::new(surface, canvas, shape, |_, w, h, _| Ok(near(w, h)))?;
+        let (w, h) = on.size;
+        if known {
+            let outline = |_, _| Ok::<_, String>((0..w * h).map(|i| if post(i, w) { 1.0 } else { 0.0 }).collect());
+            on.front = InFront::find(&near(w, h), w, h, outline).map(|found| Arc::new(found.unwrap()));
+        }
+        Ok(Arc::new(on))
+    })
+    .unwrap()
+}
+
+#[test]
+fn it_goes_behind_a_thing_in_front() {
+    let stroke = json!({"points": [[20, 40], [220, 40]], "size": 20, "hardness": 1});
+    let on_post = Rect::new(100, 0, 140, 160);
+    let mut s = photo();
+    let answer = past_a_post(&mut s, true, stroke.clone());
+    assert!(answer.get("notBehind").is_none());
+    assert_eq!(painted(&s, on_post), 0.0, "nothing on the post");
+    assert!(painted(&s, Rect::new(180, 0, 200, 160)) > 0.0, "and on past it");
+
+    let mut over = photo();
+    past_a_post(&mut over, true, json!({"points": [[20, 40], [220, 40]], "size": 20, "hardness": 1, "behind": false}));
+    assert!(painted(&over, on_post) > 0.0, "over it when asked to");
+
+    let answer = past_a_post(&mut photo(), false, stroke);
+    assert!(answer["notBehind"].is_string(), "not knowing what is in front is said");
 }
 
 #[test]

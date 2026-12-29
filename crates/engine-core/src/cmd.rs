@@ -130,6 +130,8 @@ pub mod multichannel_cmds;
 #[cfg(test)]
 mod new_document_history_name_tests;
 mod ops;
+#[cfg(not(target_arch = "wasm32"))]
+mod outline_ai;
 mod params;
 pub mod pattern_cmds;
 pub mod pattern_fill_cmds;
