@@ -8,7 +8,9 @@ use crate::photo_util::{catmull_rom, par_map};
 /// Dots for each pixel, across and down, and the most dots across.
 const FINER: f64 = 2.0;
 const MOST: f64 = 8192.0;
-/// A pixel with less than this share of the usual dots is off the picture.
+/// How many times closer the dots get where the surface spreads the picture out, at most.
+const SPREAD: f64 = 2.0;
+/// A pixel the picture covers less than this share of is off the picture.
 const THIN: f32 = 0.3;
 /// Rows of dots that are placed at a time.
 const ROWS: usize = 64;
@@ -48,10 +50,13 @@ impl Tip {
             return None;
         }
 
-        let across = (2.0 * FINER * reach).clamp(32.0, MOST).ceil() as usize;
+        let (sizes, widest) = self.sizes(zoom);
+        let across = (2.0 * FINER * widest.clamp(reach, SPREAD * reach)).clamp(32.0, MOST).ceil() as usize;
+        // A dot covers a square of this side on the tip.
+        let dot_side = 2.0 / across as f64;
         let mut sums: [Vec<f32>; 5] = std::array::from_fn(|_| vec![0.0; wide * tall]);
         for first in (0..across).step_by(ROWS) {
-            let rows: Vec<Vec<(usize, [f32; 4])>> = par_map(ROWS.min(across - first), |row| {
+            let rows: Vec<Vec<(usize, f32, [f32; 4])>> = par_map(ROWS.min(across - first), |row| {
                 let row = first + row;
                 let place = |i: usize| (i as f64 + 0.5) / across as f64 * 2.0 - 1.0;
                 let dot = |column: usize| {
@@ -61,23 +66,44 @@ impl Tip {
                     }
                     let [x, y] = self.carried(right, down).map(|v| v / zoom);
                     let (x, y) = (x - left as f64, y - top as f64);
-                    (x >= 0.0 && y >= 0.0 && x < wide as f64 && y < tall as f64).then(|| (y as usize * wide + x as usize, picture(right, down)))
+                    (x >= 0.0 && y >= 0.0 && x < wide as f64 && y < tall as f64).then(|| {
+                        let covers = sizes[cell(right, down)] * dot_side * dot_side;
+                        (y as usize * wide + x as usize, covers as f32, picture(right, down))
+                    })
                 };
                 (0..across).filter_map(dot).collect()
             });
-            for (i, colour) in rows.into_iter().flatten() {
+            for (i, covers, colour) in rows.into_iter().flatten() {
                 for (sum, v) in sums.iter_mut().zip([colour[0], colour[1], colour[2], colour[3], 1.0]) {
-                    sum[i] += v;
+                    sum[i] += v * covers;
                 }
             }
         }
-        // How many dots a pixel gets where the picture is seen at its largest.
-        let usual = (across as f64 / (2.0 * reach)).powi(2) as f32;
-        // The least blur also closes the gaps between the dots.
-        let soft = soft.max(0.5 / usual.sqrt());
+        // The least blur, half the distance between dots, also closes the gaps between them.
+        let soft = soft.max((0.5 * dot_side * reach) as f32);
         let sums: Vec<Vec<f32>> = par_map(sums.len(), |k| gaussian_blur(&sums[k], wide, tall, soft));
-        let pixel = |i: usize| if sums[4][i] > THIN * usual { [0, 1, 2, 3].map(|k| sums[k][i] / sums[4][i]) } else { [0.0; 4] };
+        let pixel = |i: usize| if sums[4][i] > THIN { [0, 1, 2, 3].map(|k| sums[k][i] / sums[4][i]) } else { [0.0; 4] };
         Some(Laid { area: [left, top, wide, tall], px: (0..wide * tall).map(pixel).collect() })
+    }
+
+    /// How many of the photo's pixels each cell of the rings covers for a unit of the flat tip's area, and the most a
+    /// unit of its length is spread to.
+    fn sizes(&self, zoom: f64) -> (Vec<f64>, f64) {
+        let step = std::f64::consts::TAU / SIDES as f64;
+        let mut widest = 0.0f64;
+        let mut sizes = Vec::with_capacity(STEPS * SIDES);
+        for ring in 0..STEPS {
+            let (near, far) = (ring as f64 / STEPS as f64, (ring + 1) as f64 / STEPS as f64);
+            for side in 0..SIDES {
+                let at = |ring: usize, side: usize| self.rings[ring][side % SIDES].map(|v| v / zoom);
+                let [a, b, c, d] = [at(ring, side), at(ring + 1, side), at(ring + 1, side + 1), at(ring, side + 1)];
+                let area = ((c[0] - a[0]) * (d[1] - b[1]) - (c[1] - a[1]) * (d[0] - b[0])).abs() / 2.0;
+                sizes.push(area / (0.5 * (far * far - near * near) * step.sin()));
+                let (out, round) = ((b[0] - a[0]).hypot(b[1] - a[1]) / (far - near), (c[0] - b[0]).hypot(c[1] - b[1]) / (far * step));
+                widest = widest.max(out).max(round);
+            }
+        }
+        (sizes, widest)
     }
 
     /// Where the place (`right`, `down`) of the flat tip is seen, in pixels. Unlike [`Tip::at`] it takes the curve of
@@ -95,6 +121,13 @@ impl Tip {
             middle[k] + along(ring) * (1.0 - t) + along(ring + 1) * t
         })
     }
+}
+
+/// Which cell of [`Tip::sizes`] the place (`right`, `down`) of the flat tip is in.
+fn cell(right: f64, down: f64) -> usize {
+    let ring = ((right.hypot(down) * STEPS as f64) as usize).min(STEPS - 1);
+    let side = ((-down).atan2(right) / std::f64::consts::TAU).rem_euclid(1.0) * SIDES as f64;
+    ring * SIDES + (side as usize).min(SIDES - 1)
 }
 
 /// The colour of a picture of `w` × `h` at (`x`, `y`), where whole numbers are the edges of its pixels: RGBA with the

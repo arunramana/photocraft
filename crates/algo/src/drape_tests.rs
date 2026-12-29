@@ -216,6 +216,23 @@ fn a_picture_on_a_tube_is_squeezed_towards_its_side() {
 }
 
 #[test]
+fn a_picture_on_a_ball_has_no_holes_where_it_is_spread_out() {
+    // A ball of radius 1 with its middle 3 away: its front is much nearer than its rim, where the picture ends.
+    let ball = seen(1.0, |u, v| {
+        let a = u * u + v * v + 1.0;
+        let inside = 9.0 - a * 8.0;
+        if inside > 0.0 { (3.0 - inside.sqrt()) / a } else { 5.0 }
+    });
+    let tip = ball.tip(200.0, 150.0, 1.4, 0.0, None).unwrap();
+    let laid = tip.lay(|_, _| [1.0; 4], (W, H), 1.0, 0.0).unwrap();
+    let nearest = tip.edge().iter().map(|p| (p[0] - 200.0).hypot(p[1] - 150.0)).fold(f64::MAX, f64::min);
+    let [left, top, wide, _] = laid.area;
+    let inside = |i: usize| ((left + i % wide) as f64 + 0.5 - 200.0).hypot((top + i / wide) as f64 + 0.5 - 150.0) < nearest - 3.0;
+    let holes = laid.px.iter().enumerate().filter(|(i, p)| inside(*i) && p[3] < 0.99).count();
+    assert!(nearest > 50.0 && holes == 0, "{holes} holes within {nearest} pixels");
+}
+
+#[test]
 fn thin_lines_keep_their_strength() {
     // Lines one pixel wide, eight apart, on a wall that faces the camera, half a pixel off the photo's own pixels.
     let n = 80;
