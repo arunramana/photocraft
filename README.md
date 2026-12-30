@@ -313,6 +313,33 @@ Maintainers: [`docs/releasing.md`](docs/releasing.md) explains how releases are 
 > [!IMPORTANT]
 > **Status:** PhotoCraft is in early alpha, and we want to be straight about where it stands: much of Photoshop's feature surface exists in some form, but **it is not yet a Photoshop replacement for daily professional work**. The biggest gaps are AI/generative features, depth in typography and pro workflows, and plug-in compatibility; all 68 tools of the Photoshop toolbox PhotoCraft is measured against are present (the Art History Brush is still partial). Every Photoshop menu item is wired to a command ([`docs/parity-checklist.md`](docs/parity-checklist.md)), but that measures wiring, not behaviour. The honest, dimension-by-dimension picture and where we're going next are in the [roadmap](ROADMAP.md) and [parity assessment](docs/target-app-parity.md). Expect rough edges, and please file issues (include your OS, document size, layer count and a screenshot). You can also tell us what broke on [Discord](https://discord.gg/artcraft).
 
+### This fork on Windows, with the AI brush
+
+[arunramana/photocraft](https://github.com/arunramana/photocraft) adds a brush that paints on the surfaces in a photo (**On Surfaces**), Place Lamps, Blend Into Surface and more. They are not in PhotoCraft's own downloads, so build the fork:
+
+1. Install [Git](https://git-scm.com/download/win), [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools with **Desktop development with C++** ticked ([more on Windows builds](docs/development.md#windows-source-builds)).
+2. Open a new PowerShell and build the app. The first build takes a while.
+
+   ```powershell
+   git clone https://github.com/arunramana/photocraft
+   cd photocraft
+   cargo build --release -p photocraft
+   ```
+
+3. Download the two AI models the brush needs (about 230 MB). They run on your PC, and photos are not sent anywhere. If you already have ArtCraft AI settings, the script changes nothing.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File setup-models.ps1
+   ```
+
+4. Start PhotoCraft, open a photo, pick the Brush and tick **On Surfaces** in the options bar.
+
+   ```powershell
+   cargo run --release -p photocraft
+   ```
+
+The models are [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) and [SAM 2.1 Tiny](https://huggingface.co/cstr/sam2.1-hiera-tiny-ONNX).
+
 ## Community packages
 
 These installers are maintained by community members, not by the PhotoCraft team.
