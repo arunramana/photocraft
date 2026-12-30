@@ -347,6 +347,7 @@ fn place_lamps(s: &mut Session, p: &Value) -> Result<Value> {
         p,
         p.clone(),
         false,
+        false,
         // On the worker: the first time, the model takes a second or two.
         move |surf, canvas| {
             let scene = |px: &[[f32; 4]], (w, h), linear| scene_of(&LAST_SCENE, layer, px, (w, h), linear, &model, || ai_depth(px, w, h, linear));

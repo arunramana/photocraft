@@ -124,7 +124,7 @@ fn lay_with(
 
     let format = doc.pixel_format();
     let mut surface = Surface::new(format);
-    let blend = Blend { mode: BlendMode::Normal, opacity: 1.0, keep_alpha: false, restore: false, threshold: false, mask_target: false };
+    let blend = Blend { mode: BlendMode::Normal, opacity: 1.0, keep_alpha: false, restore: false, threshold: false, mask_target: false, opacity_steps: false };
     blend_into(&mut surface, area, &Source::Pixels(area, colours), Some(&mask_to_surface(&coverage, area)), blend)?;
     let mut result = Layer::new(format!("{} on Surface", layer.name), LayerContent::Raster(surface));
     result.opacity = layer.opacity;

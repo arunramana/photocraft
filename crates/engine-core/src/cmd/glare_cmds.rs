@@ -95,6 +95,7 @@ fn reduce_glare(s: &mut Session, p: &Value) -> Result<Value> {
         p,
         stored,
         false,
+        false,
         move |surf, canvas| {
             let (out, any) = glare_surface(surf, canvas.union(&surf.content_bounds()), amount);
             seen.store(if any { FOUND } else { NO_SOURCE }, Ordering::Relaxed);

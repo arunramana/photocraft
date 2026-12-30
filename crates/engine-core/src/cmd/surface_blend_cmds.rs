@@ -305,6 +305,7 @@ fn blend_into_surface(s: &mut Session, p: &Value) -> Result<Value> {
         p,
         stored,
         false,
+        false,
         move |surf, _| {
             let moved_surf;
             let surf = if moved {
