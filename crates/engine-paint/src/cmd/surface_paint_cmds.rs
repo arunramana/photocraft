@@ -101,7 +101,7 @@ fn paint_with(s: &mut Session, p: &Value, measure: impl FnOnce(LayerId, &Surface
         });
         let keep_alpha = doc.effective_locks(id).transparency;
         let surface = crate::pixels_mut(doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?)?;
-        let blend = Blend { mode: brush.mode, opacity: brush.opacity, keep_alpha, restore: false, threshold: false, mask_target: false };
+        let blend = Blend { mode: brush.mode, opacity: brush.opacity, keep_alpha, restore: false, threshold: false, mask_target: false, opacity_steps: false };
         blend_into(surface, stroke.area, &paint, Some(&coverage), blend)?;
         Ok(id)
     })?;
